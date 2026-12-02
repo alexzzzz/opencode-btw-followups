@@ -18,7 +18,6 @@ An OpenCode plugin that gives side questions a thread of their own.
   - [Install](#install)
   - [Update](#update)
   - [Remove](#remove)
-- [Release checks](#release-checks)
 - [License](#license)
 
 ## What does it do?
@@ -88,7 +87,7 @@ Side questions still use your session's model, and your main conversation keeps 
 
 The minimum tested host is OpenCode 2.0.19 with `@opencode/plugin` 2.0.19, OpenTUI 0.5.12, and Solid 1.9.12. The current tested host is OpenCode 2.4.2 with `@opencode/plugin` 2.4.2, OpenTUI 0.9.9, and Solid 1.9.20.
 
-The package supports OpenCode 2.x hosts that provide OpenTUI `>=0.5.12 <0.10.0` and Solid `>=1.9.12 <2.0.0`. The release smoke installs both tested host sets on Windows and Linux. Versions between the minimum and current tested versions are not each tested separately.
+The package supports OpenCode 2.x hosts that provide OpenTUI `>=0.5.12 <0.10.0` and Solid `>=1.9.12 <2.0.0`. Versions between the minimum and current tested versions are not each tested separately.
 
 ## Agent instructions
 
@@ -131,21 +130,6 @@ Done when `/btw` opens the built-in command.
 
 If `cli.json` is missing, the built-in `/btw` is already on. If `btw-followups` still appears with a local path, report it and do not delete files. If a command fails, report it instead of guessing.
 ```
-
-## Release checks
-
-Run the release smoke from a clean checkout before publishing:
-
-```sh
-bun install --frozen-lockfile
-bun run release:smoke
-```
-
-The command runs the typecheck, tests, and build first. It then copies the Git source files to a temporary directory without `dist/`, installs the locked development dependencies, and runs `npm pack`. The `prepack` script builds both public entry points before npm reads the package contents.
-
-The smoke installs the tarball into an empty project for each tested host set. It imports the server and terminal entry points in a plain Bun process, then runs the real OpenCode path command and checks `deploy` and `deploy:check` against temporary config directories. Any failed pack, install, import, or deploy check stops the command. GitHub Actions runs the same smoke on Windows and Linux.
-
-`npm publish` runs the release smoke through `prepublishOnly`, so a failed check stops publication.
 
 ## License
 
