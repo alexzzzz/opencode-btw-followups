@@ -35,7 +35,7 @@ export default {
     const [sides, setSides] = createSignal<Sides>(new Map())
     const [windowSession, setWindowSession] = createSignal<string | undefined>(undefined)
     const [rows, setRows] = createSignal(context.renderer.terminalHeight)
-    const [reasoningOn, setReasoningOn] = createSignal(true)
+    const [reasoningOn, setReasoningOn] = createSignal(false)
     const syntax = createSyntaxStyle(context.theme, (context.renderer as any).nativeScene)
     const reasoningRpc = context.client.rpc(contract)
     let storedReasoning: boolean | undefined

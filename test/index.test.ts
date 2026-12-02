@@ -170,6 +170,16 @@ describe("the generate hook applies side-question reasoning", () => {
     ).toEqual({ temperature: 0.2 })
   })
 
+  test("a missing stored value starts with reasoning reduced", async () => {
+    const hook = await setup(undefined, [reduced])
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
   test("reasoning enabled is untouched", async () => {
     const hook = await setup(reasoningOn, [reduced])
     expect(

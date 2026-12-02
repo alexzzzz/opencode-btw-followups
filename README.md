@@ -70,7 +70,7 @@ If an answer is empty or a request throws an error, the queue pauses. The failed
 
 ### Reasoning in side answers
 
-The header cell toggles reasoning for side answers. Click it to use the least reasoning the model offers, or `off` when the model can disable it. The setting applies to the next question, including queued questions, and survives closing the window. Some models offer no cheaper level; the cell reads `reasoning n/a` and the setting stays unchanged.
+Side answers start with the least reasoning the model offers, or `off` when the model can disable it. The header cell shows that state; click it to use the session's own reasoning instead. The setting applies to the next question, including queued questions, and survives closing the window. Some models offer no cheaper level; the cell reads `reasoning n/a` and the setting stays unchanged.
 
 ## Things to keep in mind
 

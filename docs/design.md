@@ -721,8 +721,9 @@ value kept there would be lost at each of those points. The server half is set u
 process, so it holds the value while the host runs, and `context.storage` keeps it under
 `btw-followups.reasoning` for the next start. The value is global rather than per session
 because it is a choice about what a side answer may cost, and a reader who made that choice
-does not want it back on in the next session. A missing or malformed stored value reads as on,
-which is what the plugin did before the toggle existed.
+does not want it back on in the next session. A missing or malformed stored value reads as off, so
+a fresh install starts at the cheapest answer its model allows and the reader opts in to the
+session's own reasoning.
 
 The two halves meet at `src/contract.ts`, a third package export that both import. Its `get`
 takes an empty object and its `set` takes `{ enabled: boolean }`, and both shapes set
@@ -736,7 +737,7 @@ message's text part before it touches anything. Reading the marker is the identi
 window already relies on, so no protocol field and no hidden token is needed. The prompt stays
 byte for byte what the model saw before the toggle, and a transient generation call from another
 plugin, which carries no marker, is left alone. The hook returns at once while the setting is
-on, so a reader who never touches it sends exactly the request the plugin sent before.
+on, so a reader who turned reduction off sends exactly the request the plugin sent before.
 
 The model's own catalogue entry decides first. A model the host lists carries variants, and a
 variant whose settings turn reasoning off is the host's own statement of how to do it for that
@@ -803,8 +804,10 @@ setting is, so a reader sees before asking that the answer will still think. A s
 reads `as is` when the setting is on and `off` when the catalogue or the table can turn reasoning
 fully off. A reduced model reads `reasoning low`, `reasoning minimal` or `reasoning medium` from
 the level the request carries: the header names the real value because a label that says `off`
-while the answer still thinks has told the reader something false. The unsupported state reads
-`reasoning n/a`, which says that the request goes out unchanged.
+while the answer still thinks has told the reader something false. The setting starts off, so a new install reads `off` or the cheapest
+level the model lists rather than `as is`, and the click is the way to ask for the session's own
+reasoning. The unsupported state reads `reasoning n/a`, which says that the request goes out
+unchanged.
 
 The wording `as is` rather than `default` or `auto` is deliberate. The side request uses the
 session's model ref, variant included, so a session set to `high` sends `high` while the setting

@@ -8,7 +8,7 @@ const KEY = "btw-followups.reasoning"
 export default Plugin.define({
   id: "btw-followups",
   async setup(context) {
-    let reasoning = { enabled: enabledOf(await context.storage.get(KEY)) ?? true }
+    let reasoning = { enabled: enabledOf(await context.storage.get(KEY)) ?? false }
 
     const rpc = await context.rpc.register(contract, {
       get: async () => reasoning,
