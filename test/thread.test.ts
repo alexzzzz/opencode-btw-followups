@@ -33,12 +33,10 @@ type Harness = {
   readonly published: () => Sides
   readonly calls: () => readonly Call[]
   readonly notices: () => readonly Notice[]
-  readonly raised: () => readonly string[]
   readonly released: () => readonly string[]
   readonly answer: (text: string) => Promise<void>
   readonly reject: (error: unknown) => Promise<void>
   readonly deleteSession: (sessionID: string) => void
-  readonly setCurrent: (sessionID: string | undefined) => void
   readonly setWindow: (sessionID: string | undefined) => void
   readonly setSpoken: (count: number) => void
   readonly setReasoning: (value: boolean) => void
@@ -50,11 +48,9 @@ const harness = (): Harness => {
   const waiting: Deferred<{ text: string }>[] = []
   const calls: Call[] = []
   const notices: Notice[] = []
-  const raised: string[] = []
   const released: string[] = []
   let deleted: ((sessionID: string) => void) | undefined
   let stopped = false
-  let currentID: string | undefined
   let windowID: string | undefined
   let spokenCount = 0
   let reasoningOn = true
@@ -74,13 +70,9 @@ const harness = (): Harness => {
       }
     },
     spoken: () => spokenCount,
-    current: () => currentID,
     windowSession: () => windowID,
     notify(notice) {
       notices.push(notice)
-    },
-    raise(sessionID) {
-      raised.push(sessionID)
     },
     releasePlayback(sessionID) {
       released.push(sessionID)
@@ -100,7 +92,6 @@ const harness = (): Harness => {
     published: () => published,
     calls: () => calls,
     notices: () => notices,
-    raised: () => raised,
     released: () => released,
     answer: async (text) => {
       const call = waiting.shift()
@@ -115,9 +106,6 @@ const harness = (): Harness => {
       await settle()
     },
     deleteSession: (sessionID) => deleted?.(sessionID),
-    setCurrent: (sessionID) => {
-      currentID = sessionID
-    },
     setWindow: (sessionID) => {
       windowID = sessionID
     },
@@ -150,12 +138,11 @@ describe("one request in flight, in order", () => {
   test("a question asked while no window is up is still answered", async () => {
     const h = harness()
     h.setWindow(undefined)
-    h.setCurrent(undefined)
     h.thread.ask(a, "asked in the dark")
 
     await h.answer("an answer anyway")
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["asked in the dark"])
-    expect(h.raised()).toEqual([])
+    expect(h.notices()).toEqual([])
   })
 
   test("a successful queue keeps draining while the window is closed", async () => {
@@ -172,14 +159,7 @@ describe("one request in flight, in order", () => {
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["first", "second"])
     expect(h.view(a).pending).toEqual([])
     expect(h.view(a).paused).toBe(false)
-  })
-
-  test("an answer in the reader's session raises the window for it", async () => {
-    const h = harness()
-    h.setCurrent(a)
-    h.thread.ask(a, "look here")
-    await h.answer("look at this")
-    expect(h.raised()).toEqual([a])
+    expect(h.notices()).toEqual([])
   })
 
   test("the message count when the answer landed travels with the turn", async () => {
@@ -475,7 +455,6 @@ describe("a deleted session", () => {
 
     await h.answer("too late")
     expect(h.published().has(a)).toBe(false)
-    expect(h.raised()).toEqual([])
   })
 
   test("deletion forgets a paused queue and its failure", async () => {
