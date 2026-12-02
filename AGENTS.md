@@ -97,9 +97,9 @@ copies drift.
   off and releases its playback memory.
 - Opening a window leaves a stored failure and a paused queue in place, because the reader must
   see why work stopped and choose a new question or an explicit retry before it resumes.
-- An answer never opens the window; the badge is the sign of active, pending or failed work, so
-  the reader opens the window from the badge while it shows and otherwise with `Ctrl+Up` or the
-  command.
+- Raise the window for an answer only when the reader is in the session it belongs to, because a
+  reader who moved to another session chose that conversation; the raise runs after the turn is
+  stored, and a raise that fails is a toast that cannot re-queue the answer or pause the queue.
 - Write out each new answer once, and only once. The computation behind the reveal runs on every
   write to the side state, not only when a turn is added, and an answer lands as two writes a
   couple of milliseconds apart, so the window remembers the turn it is playing and ignores the

@@ -33,13 +33,16 @@ type Harness = {
   readonly published: () => Sides
   readonly calls: () => readonly Call[]
   readonly notices: () => readonly Notice[]
+  readonly raised: () => readonly string[]
   readonly released: () => readonly string[]
   readonly answer: (text: string) => Promise<void>
   readonly reject: (error: unknown) => Promise<void>
   readonly deleteSession: (sessionID: string) => void
+  readonly setCurrent: (sessionID: string | undefined) => void
   readonly setWindow: (sessionID: string | undefined) => void
   readonly setSpoken: (count: number) => void
   readonly setReasoning: (value: boolean) => void
+  readonly setRaiseThrows: (value: boolean) => void
   readonly unsubscribed: () => boolean
 }
 
@@ -48,12 +51,15 @@ const harness = (): Harness => {
   const waiting: Deferred<{ text: string }>[] = []
   const calls: Call[] = []
   const notices: Notice[] = []
+  const raised: string[] = []
   const released: string[] = []
   let deleted: ((sessionID: string) => void) | undefined
   let stopped = false
+  let currentID: string | undefined
   let windowID: string | undefined
   let spokenCount = 0
   let reasoningOn = true
+  let raiseThrows = false
 
   const thread = createSessionThread({
     generate(sessionID, prompt, signal, reasoning) {
@@ -70,9 +76,14 @@ const harness = (): Harness => {
       }
     },
     spoken: () => spokenCount,
+    current: () => currentID,
     windowSession: () => windowID,
     notify(notice) {
       notices.push(notice)
+    },
+    raise(sessionID) {
+      if (raiseThrows) throw new Error("the window did not open")
+      raised.push(sessionID)
     },
     releasePlayback(sessionID) {
       released.push(sessionID)
@@ -92,6 +103,7 @@ const harness = (): Harness => {
     published: () => published,
     calls: () => calls,
     notices: () => notices,
+    raised: () => raised,
     released: () => released,
     answer: async (text) => {
       const call = waiting.shift()
@@ -106,6 +118,9 @@ const harness = (): Harness => {
       await settle()
     },
     deleteSession: (sessionID) => deleted?.(sessionID),
+    setCurrent: (sessionID) => {
+      currentID = sessionID
+    },
     setWindow: (sessionID) => {
       windowID = sessionID
     },
@@ -114,6 +129,9 @@ const harness = (): Harness => {
     },
     setReasoning: (value) => {
       reasoningOn = value
+    },
+    setRaiseThrows: (value) => {
+      raiseThrows = value
     },
     unsubscribed: () => stopped,
   }
@@ -160,6 +178,42 @@ describe("one request in flight, in order", () => {
     expect(h.view(a).pending).toEqual([])
     expect(h.view(a).paused).toBe(false)
     expect(h.notices()).toEqual([])
+  })
+
+  test("an answer in the reader's session raises the window for it", async () => {
+    const h = harness()
+    h.setCurrent(a)
+    h.thread.ask(a, "look here")
+    await h.answer("look at this")
+    expect(h.raised()).toEqual([a])
+  })
+
+  test("an answer in another session does not raise the window", async () => {
+    const h = harness()
+    h.setCurrent(b)
+    h.thread.ask(a, "look over there")
+    await h.answer("not this conversation")
+    expect(h.raised()).toEqual([])
+  })
+
+  test("a raise that throws leaves the answer and the queue intact", async () => {
+    const h = harness()
+    h.setCurrent(a)
+    h.setRaiseThrows(true)
+    h.thread.ask(a, "still counts")
+    await h.answer("the answer is stored")
+
+    expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["still counts"])
+    expect(h.view(a).pending).toEqual([])
+    expect(h.view(a).paused).toBe(false)
+    expect(h.notices()).toEqual([
+      {
+        message: "the window did not open",
+        variant: "error",
+        title: "/btw did not open",
+        duration: 6000,
+      },
+    ])
   })
 
   test("the message count when the answer landed travels with the turn", async () => {

@@ -65,7 +65,7 @@ The quick prompt list wraps on a narrow terminal. On a short terminal, it uses t
 
 ![The btw badge in the status bar](docs/btw-badge.png)
 
-If you close the window while an answer is being prepared, a `btw` badge appears below the input field. Click it while it shows to open the window for that session. The badge also appears when questions are waiting or a request has failed. The window never reopens by itself: when the answer lands behind a closed window, open it with `Ctrl+Up` or `/btw`. You can close the window at any time and come back to it later.
+If you close the window while an answer is being prepared and stay in that session, the window opens again when the answer lands. If you move to another session, it leaves you there. A `btw` badge shows below the input field while questions are waiting, an answer is being prepared, or a request has failed; click it to open the window for that session. You can close the window at any time and come back to it with `Ctrl+Up` or `/btw`.
 
 If an answer is empty or a request throws an error, the queue pauses. The failed question and every question behind it stay visible, and opening the window again keeps the error. Press `Enter` with an empty input field or click `retry question` to retry. Asking a new question also acknowledges the error and resumes the saved queue in order.
 
