@@ -97,7 +97,9 @@ copies drift.
   off and releases its playback memory.
 - Opening a window leaves a stored failure and a paused queue in place, because the reader must
   see why work stopped and choose a new question or an explicit retry before it resumes.
-- Raise the window for an answer only when the reader is in the session it belongs to.
+- An answer never opens the window; the badge is the sign of active, pending or failed work, so
+  the reader opens the window from the badge while it shows and otherwise with `Ctrl+Up` or the
+  command.
 - Write out each new answer once, and only once. The computation behind the reveal runs on every
   write to the side state, not only when a turn is added, and an answer lands as two writes a
   couple of milliseconds apart, so the window remembers the turn it is playing and ignores the
@@ -290,7 +292,8 @@ copies drift.
 - Report the unsupported reasoning state from the toggle instead of changing the setting, because
   a setting changed where it cannot take effect has no visible result, and a reader told that
   reasoning is off while the answer still thinks has been told something false. The header cell
-  and the palette action are one toggle, and the state is global to the plugin.
+  is the only toggle, because a palette action runs with no window open and cannot name the
+  session whose model it would inspect, and the state is global to the plugin.
 - Use the cheapest level the catalogue offers when it cannot turn reasoning fully off, because the
   catalogue names the value the provider accepts and a level of `high` or above is the default the
   reader already pays. The header and the toast name that level, and a model with no usable level
