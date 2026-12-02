@@ -31,7 +31,7 @@ export default Plugin.define({
       )
       if (!model) return
       const decision = reasoningOptions(model, reasoning.enabled)
-      if (decision.state !== "applied") return
+      if (decision.state !== "applied" && decision.state !== "reduced") return
       Object.assign(input.options, decision.options)
     })
 
