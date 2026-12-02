@@ -25,7 +25,13 @@ export default Plugin.define({
       if (!last || last.role !== "user") return
       const text = last.content.find((part) => part.type === "text")
       if (!text || text.type !== "text" || !isSideQuestion(text.text)) return
-      const models = await context.model.list()
+      const location = await context.session
+        .get({ sessionID: input.sessionID })
+        .then(
+          (session) => session.location,
+          () => undefined,
+        )
+      const models = await context.model.list(location ? { location } : undefined)
       const model = models.data.find(
         (entry) => entry.providerID === input.model.providerID && entry.modelID === input.model.id,
       )

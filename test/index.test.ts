@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import plugin from "../src/index.ts"
 import { MARKER } from "../src/prompt.ts"
+import type { ReasoningModel } from "../src/reasoning.ts"
 
 type ModelRef = {
   readonly providerID: string
   readonly id: string
-}
-
-type CatalogueModel = {
-  readonly providerID: string
-  readonly modelID: string
-  readonly package?: string
-  readonly compatibility?: Record<string, unknown>
-  readonly variants?: readonly { readonly settings?: Record<string, unknown> }[]
 }
 
 type Message = {
@@ -28,7 +21,7 @@ type GenerateInput = {
 
 type GenerateHook = (input: GenerateInput) => Promise<void> | void
 
-const reduced: CatalogueModel = {
+const reduced: ReasoningModel = {
   providerID: "opencode",
   modelID: "deepseek-v4.1-flash-free",
   package: "@opencode/ai/providers/openai-compatible",
@@ -39,7 +32,7 @@ const reduced: CatalogueModel = {
   ],
 }
 
-const offModel: CatalogueModel = {
+const offModel: ReasoningModel = {
   providerID: "opencode",
   modelID: "hy4-flash-free",
   package: "@opencode/ai/providers/openai-compatible",
@@ -49,7 +42,7 @@ const offModel: CatalogueModel = {
   ],
 }
 
-const unsupportedModel: CatalogueModel = {
+const unsupportedModel: ReasoningModel = {
   providerID: "mystery",
   modelID: "mystery-1",
 }
@@ -66,7 +59,17 @@ const ordinaryMessage = (text = "Please fix the build."): Message => ({
   content: [{ type: "text", text }],
 })
 
-const setup = async (stored: unknown, catalogue: readonly CatalogueModel[]) => {
+type SessionHost = {
+  readonly directory: string
+  readonly catalogue: readonly ReasoningModel[]
+  readonly fails?: boolean
+}
+
+const setup = async (
+  stored: unknown,
+  catalogue: readonly ReasoningModel[],
+  host?: SessionHost,
+) => {
   let hook: GenerateHook | undefined
   const context = {
     storage: {
@@ -77,13 +80,22 @@ const setup = async (stored: unknown, catalogue: readonly CatalogueModel[]) => {
       register: async () => ({ dispose: async () => {} }),
     },
     session: {
+      get: async () => {
+        if (host?.fails) throw new Error("the session is gone")
+        return { location: { directory: host?.directory ?? "/default" } }
+      },
       hook: async (_name: string, callback: GenerateHook) => {
         hook = callback
         return { dispose: async () => {} }
       },
     },
     model: {
-      list: async () => ({ data: catalogue }),
+      list: async (input?: { readonly location?: { readonly directory?: string } }) => ({
+        data:
+          host !== undefined && input?.location?.directory === host.directory
+            ? host.catalogue
+            : catalogue,
+      }),
     },
   }
   await plugin.setup(context as unknown as Parameters<typeof plugin.setup>[0])
@@ -106,6 +118,33 @@ const reasoningOn = { enabled: true }
 describe("the generate hook applies side-question reasoning", () => {
   test("a reduced catalogue level is applied", async () => {
     const hook = await setup(reasoningOff, [reduced])
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a reduced level is applied from the session's own catalogue", async () => {
+    const hook = await setup(reasoningOff, [], {
+      directory: "/work/project",
+      catalogue: [reduced],
+    })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a missing session falls back to the default catalogue", async () => {
+    const hook = await setup(reasoningOff, [reduced], {
+      directory: "/work/project",
+      catalogue: [],
+      fails: true,
+    })
     expect(
       await optionsAfter(hook, {
         model: ref("deepseek-v4.1-flash-free"),
