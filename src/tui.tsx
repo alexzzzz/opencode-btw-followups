@@ -227,6 +227,7 @@ export default {
         )
         return false
       }
+      let shown = false
       try {
         lowerWindow()
         context.ui.dialog.show(
@@ -250,14 +251,16 @@ export default {
           ),
           lowerWindow,
         )
+        shown = true
         context.ui.dialog.set({ size: "large", centered: true })
       } catch (error) {
         setWindowSession(undefined)
-        try {
-          context.ui.dialog.clear()
-        } catch {}
-        thread.crash(sessionID, error)
-        return false
+        if (shown) {
+          try {
+            context.ui.dialog.clear()
+          } catch {}
+        }
+        throw error
       }
       setWindowSession(sessionID)
       if (view(sessionID).pending.length > 0) thread.send(sessionID)
@@ -270,7 +273,13 @@ export default {
         return
       }
       try {
-        if (showWindow(sessionID) && question?.trim()) thread.ask(sessionID, question)
+        if (!showWindow(sessionID)) return
+      } catch (error) {
+        tell(errorMessage(error), "error", "/btw did not open")
+        return
+      }
+      try {
+        if (question?.trim()) thread.ask(sessionID, question)
       } catch (error) {
         thread.crash(sessionID, error)
       }

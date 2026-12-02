@@ -667,9 +667,11 @@ memory and is not reported, because there is no conversation left to answer abou
 
 Opening a window is a transaction of its own. The plugin marks a session's window open only after
 the host accepts the dialog and its presentation options. If either call throws, the marker is
-cleared, the dialog is cleared, and the error goes through the crash path, which stores it as the
-session's failure and shows a toast. No open-window marker is left behind, so the badge and the
-command remain usable.
+cleared and the dialog is cleared only when this attempt opened it, because `dialog.clear()` closes
+whichever dialog is active and a throw from `show` may have opened nothing. The error is reported
+as a toast, and the session's stored failure, its retry question and the paused queue are left
+alone, because a window that did not open says nothing about the question that failed. No
+open-window marker is left behind, so the badge and the command remain usable.
 
 ## What the window says
 
@@ -705,9 +707,11 @@ click on it flips the setting. `src/reasoning.ts` decides what a request carries
 
 The header asks about the same full model entry the server hook reads, resolved from the window's
 session: `data.session.get(sessionID)?.model` names the model and
-`data.location.model.list(location)` carries its package and compatibility. A model the
-catalogue does not know falls back to the session's compact ref, which has neither, so the header
-reports the unsupported state rather than guessing from the provider id alone.
+`data.location.model.list(location)` carries its package and compatibility. The server hook
+resolves the session's location with `session.get` before it reads the catalogue, and falls back to
+the default catalogue only when that lookup fails, so the header and the hook read the same entry.
+A model the catalogue does not know falls back to the session's compact ref, which has neither, so
+the header reports the unsupported state rather than guessing from the provider id alone.
 
 The setting lives on the server because the terminal half outlives nothing. A window closes, a
 terminal restarts, a reload rebuilds the terminal half with its signals at their defaults, and a
@@ -956,8 +960,10 @@ that it still loads.
 The pure modules are covered by tests, and they are the primary seam: the prompt the thread
 travels in, Unicode playback and cleanup, the answer-copy guard, quick-list geometry and scrolling,
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
-session, and the footer's fitting arithmetic. `bun run check` typechecks, runs the suite and builds
-the package. The fixed long-thread benchmark is recorded under "The long-thread benchmark".
+session, and the footer's fitting arithmetic. `test/index.test.ts` drives the server entrypoint
+with a fake host and holds the reduced server handoff, including a catalogue that exists only at
+the session's location. `bun run check` typechecks, runs the suite and builds the package. The fixed
+long-thread benchmark is recorded under "The long-thread benchmark".
 
 The packaging is verified by `bun run release:smoke`. The command packs a clean source archive,
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a
