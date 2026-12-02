@@ -70,7 +70,7 @@ If an answer is empty or a request throws an error, the queue pauses. The failed
 
 ### Reasoning in side answers
 
-Side answers use the least reasoning the model offers by default: `off` when it can disable reasoning, otherwise the cheapest level such as `low` or `minimal`. Click the header cell to switch to `reasoning as is`, which follows your session's own reasoning. The choice applies to the next question, including queued questions, and survives closing the window. If the model offers no cheaper level, the cell reads `reasoning n/a` and the setting stays unchanged.
+Side answers use the least reasoning the model offers by default: `off` when it can disable reasoning, otherwise the cheapest level such as `low` or `minimal`. Click the header cell to switch to `reasoning as is`, which follows your session's own reasoning.
 
 ## Things to keep in mind
 
