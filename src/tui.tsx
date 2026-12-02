@@ -205,13 +205,9 @@ export default {
         })
       },
       spoken,
-      current: routeSession,
       windowSession: () => windowSession(),
       notify(notice) {
         tell(notice.message, notice.variant, notice.title, notice.duration)
-      },
-      raise(sessionID) {
-        showWindow(sessionID)
       },
       releasePlayback,
       publish(next) {
@@ -231,30 +227,39 @@ export default {
         )
         return false
       }
-      lowerWindow()
+      try {
+        lowerWindow()
+        context.ui.dialog.show(
+          () => (
+            <ThreadDialog
+              sessionID={sessionID}
+              state={() => view(sessionID)}
+              syntax={syntax}
+              rows={() => rows()}
+              reasoning={reasoningLabel}
+              onReasoning={flipReasoning}
+              sessionMoved={() => movedSinceLast(view(sessionID).turns, spoken(sessionID))}
+              remember={(draft, place) => thread.remember(sessionID, draft, place)}
+              ask={(question) => thread.ask(sessionID, question)}
+              retry={() => thread.retry(sessionID)}
+              clear={() => thread.clear(sessionID)}
+              close={lowerWindow}
+              copy={copy}
+              copyBlock={copyBlock}
+            />
+          ),
+          lowerWindow,
+        )
+        context.ui.dialog.set({ size: "large", centered: true })
+      } catch (error) {
+        setWindowSession(undefined)
+        try {
+          context.ui.dialog.clear()
+        } catch {}
+        thread.crash(sessionID, error)
+        return false
+      }
       setWindowSession(sessionID)
-      context.ui.dialog.show(
-        () => (
-          <ThreadDialog
-            sessionID={sessionID}
-            state={() => view(sessionID)}
-            syntax={syntax}
-            rows={() => rows()}
-            reasoning={reasoningLabel}
-            onReasoning={flipReasoning}
-            sessionMoved={() => movedSinceLast(view(sessionID).turns, spoken(sessionID))}
-            remember={(draft, place) => thread.remember(sessionID, draft, place)}
-            ask={(question) => thread.ask(sessionID, question)}
-            retry={() => thread.retry(sessionID)}
-            clear={() => thread.clear(sessionID)}
-            close={lowerWindow}
-            copy={copy}
-            copyBlock={copyBlock}
-          />
-        ),
-        lowerWindow,
-      )
-      context.ui.dialog.set({ size: "large", centered: true })
       if (view(sessionID).pending.length > 0) thread.send(sessionID)
       return true
     }
@@ -264,7 +269,11 @@ export default {
         tell("Open a session first", "warning")
         return
       }
-      if (showWindow(sessionID) && question?.trim()) thread.ask(sessionID, question)
+      try {
+        if (showWindow(sessionID) && question?.trim()) thread.ask(sessionID, question)
+      } catch (error) {
+        thread.crash(sessionID, error)
+      }
     }
 
     const removeCommand = context.ui.slot({
@@ -283,26 +292,7 @@ export default {
               palette: true,
               slash: { name: "btw", arguments: true },
               run: (input) => {
-                try {
-                  openSession(routeSession(), input?.trim())
-                } catch (error) {
-                  thread.crash(routeSession(), error)
-                }
-              },
-            },
-            {
-              id: "session.aside.reasoning",
-              title: "Toggle reasoning in side answers",
-              description:
-                "Send side questions with the least reasoning the selected model allows",
-              group: "Session",
-              palette: true,
-              run: () => {
-                try {
-                  flipReasoning()
-                } catch (error) {
-                  thread.crash(routeSession(), error)
-                }
+                openSession(routeSession(), input?.trim())
               },
             },
           ],
@@ -320,11 +310,7 @@ export default {
               enabled: () => opensFromSession(routeSession(), windowSession()),
               run: (_input, event) => {
                 event?.preventDefault()
-                try {
-                  openSession(routeSession())
-                } catch (error) {
-                  thread.crash(routeSession(), error)
-                }
+                openSession(routeSession())
               },
             },
           ],
