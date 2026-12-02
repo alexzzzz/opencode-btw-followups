@@ -65,13 +65,13 @@ The quick prompt list wraps on a narrow terminal. On a short terminal, it uses t
 
 ![The btw badge in the status bar](docs/btw-badge.png)
 
-If you close the window while an answer is being prepared, a `btw` badge appears below the input field. Click it to open the window for that session. The badge also appears when questions are waiting or a request has failed. You can close the window at any time and come back to it later.
+If you close the window while an answer is being prepared, a `btw` badge appears below the input field. Click it while it shows to open the window for that session. The badge also appears when questions are waiting or a request has failed. The window never reopens by itself: when the answer lands behind a closed window, open it with `Ctrl+Up` or `/btw`. You can close the window at any time and come back to it later.
 
 If an answer is empty or a request throws an error, the queue pauses. The failed question and every question behind it stay visible, and opening the window again keeps the error. Press `Enter` with an empty input field or click `retry question` to retry. Asking a new question also acknowledges the error and resumes the saved queue in order.
 
 ### Reasoning in side answers
 
-The header shows how much side answers reason. It reads `reasoning as is` at first, and clicking it asks for the least reasoning the model offers. When the model can turn reasoning off, the label reads `reasoning off`. When it cannot, but has a cheaper level such as `low` or `minimal`, the label names that level instead. The command palette has the same action as "Toggle reasoning in side answers". There is no keyboard shortcut for it.
+The header shows how much side answers reason. It reads `reasoning as is` at first, and clicking it asks for the least reasoning the model offers. When the model can turn reasoning off, the label reads `reasoning off`. When it cannot, but has a cheaper level such as `low` or `minimal`, the label names that level instead. The header cell is the only toggle; there is no command palette action and no keyboard shortcut for it. On a panel too narrow to draw the cell, there is no reasoning toggle.
 
 The setting applies to the next question you ask, including one already waiting in the queue. A request that has already gone out keeps the setting it was sent with. It belongs to the plugin rather than to a session, so every window shows the same value, and it survives closing the window and restarting OpenCode.
 

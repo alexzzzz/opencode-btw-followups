@@ -647,6 +647,12 @@ not un-asked by closing the view, and the loop keeps draining while no window is
 question asked is answered whether the view is down or not. The header counts what waits, so
 nothing leaves silently with the frame.
 
+An arriving answer never raises the window. The thread records an answer without asking the
+terminal to present it, so a window the reader closed stays closed and an answer that lands behind
+it waits to be read. The badge is the sign of active, pending or failed work and shows while that
+work is outstanding; the reader opens the window from it while it shows, or with `Ctrl+Up` or the
+command.
+
 An empty answer or an exception stores the failure and puts the original failed batch back at
 the front of `pending`. The separate entries stay separate, so a retry sends the same numbered
 batch rather than one question with embedded newlines. The state also carries `paused: true`.
@@ -658,6 +664,12 @@ queue in order. A failure in the window's own session stays in the transcript wi
 A failure in a closed window or another session produces a toast, and the badge stays visible
 for active, pending or failed work. A deleted session calls its request off, releases its playback
 memory and is not reported, because there is no conversation left to answer about.
+
+Opening a window is a transaction of its own. The plugin marks a session's window open only after
+the host accepts the dialog and its presentation options. If either call throws, the marker is
+cleared, the dialog is cleared, and the error goes through the crash path, which stores it as the
+session's failure and shows a toast. No open-window marker is left behind, so the badge and the
+command remain usable.
 
 ## What the window says
 
@@ -793,11 +805,19 @@ session's model ref, variant included, so a session set to `high` sends `high` w
 is on. `as is` says the plugin adds nothing; `default` would name a level the request may not use,
 and `auto` would name a decision the model may not be making.
 
-The cell and the palette action run the same toggle, and on an unsupported model that toggle
-reports why instead of changing the setting. A setting changed where it cannot take effect has no
-visible result, and a reader told that reasoning is off while the answer still thinks has been
-told something false, so the unsupported state is the whole answer for that model. The toast after
-a reduced toggle names that level too, so the change is described with the value that was sent.
+The header cell is the only toggle, and on an unsupported model that toggle reports why instead of
+changing the setting. A setting changed where it cannot take effect has no visible result, and a
+reader told that reasoning is off while the answer still thinks has been told something false, so
+the unsupported state is the whole answer for that model. The toast after a reduced toggle names
+that level too, so the change is described with the value that was sent.
+
+The command palette action that toggled reasoning is deliberately removed. A palette action can run
+with no window open and has no session to read a model from, so it could not act on the setting the
+header describes and reported a false unsupported state instead. The cell resolves the model from
+the window's session, and because the cell exists only while the window is open, the false "no
+window, no model" report disappears with the action. On a panel too narrow to draw the cell there
+is no reasoning toggle. That is accepted: the alternative was a command that cannot know which
+session's model to inspect.
 
 The header fits the reasoning cell the way it fits every other cell, and the cell gives way
 early. With a count of `1 answered` and three rows above, the cells give way in this order: the
@@ -807,16 +827,13 @@ from `reasoning as is` to `reason as is` to `as is`, from `reasoning low` to `re
 from `reasoning n/a` to `reason n/a` and then `n/a`.
 The count goes first because the transcript already shows how much has been answered. The state
 gives way before the escape hint and the quick marker because the window is where both of those
-are named, and the state also has a handle in the command palette, so dropping the cell costs
-the click and not the setting. A panel 68 cells wide keeps `reason off` and drops the count. At
-54 the state is gone and the escape, the notice and the full marker stay, and at 43 the marker
-still has its full wording beside the escape.
+are named, and dropping the cell costs the toggle itself. A panel 68 cells wide keeps `reason off`
+and drops the count. At 54 the state is gone and the escape, the notice and the full marker stay,
+and at 43 the marker still has its full wording beside the escape.
 
-The toggle is a mouse up on the cell, the click the host sends, and the palette action
-`session.aside.reasoning` flips the same value. No key is bound, because every key the window
-could take already means something to the composer or to the session, and a setting a reader
-changes once does not deserve one. The label is drawn only while the cell fits, so on a narrow
-panel the palette action is the way in.
+The toggle is a mouse up on the cell, the click the host sends. No key is bound, because every key
+the window could take already means something to the composer or to the session, and a setting a
+reader changes once does not deserve one. The label is drawn only while the cell fits.
 
 The adapter reads the value at send time. `sendNext` in `src/thread.ts` calls the `reasoning`
 accessor once per outgoing batch, after the pending questions are joined, so a question asked
@@ -948,18 +965,21 @@ plain Bun process. It also verifies dependency resolution and canonical config d
 the real host binaries. `test/package.test.ts` keeps the standalone `npm pack` build gate small, and
 `test/deploy.test.ts` holds the host-reported target and XDG behavior.
 
-The TUI half is verified by hand: rendering, scrolling, the composer, the spinner, the command,
-the click on the badge that opens the window, the quick list and its wrap and scroll behavior, a
-quick question asked by a click, a click on a completed answer block, a click held off during a
-reveal, whole-thread copying by keyboard and mouse, a selection release over `copy thread`,
-switching sessions with a window up, the line between two exchanges, the markdown of a finished
-answer and the same answer after reopening, and the two presses that clear a thread. The manual
-pass covers a narrow terminal, a short terminal with a six-row composer and a configuration with
-the mouse disabled.
+The TUI half is verified by hand: rendering, scrolling, the composer, the spinner, the quick list
+and its wrap and scroll behavior, a quick question asked by a click, a click on a completed answer
+block, a click held off during a reveal, whole-thread copying by keyboard and mouse, a selection
+release over `copy thread`, switching sessions with a window up, the line between two exchanges,
+the markdown of a finished answer and the same answer after reopening, and the two presses that
+clear a thread. The window pass also opens the window from the command, from the badge and from
+`Ctrl+Up`, closes it during an answer and confirms it stays closed when the answer lands, toggles
+reasoning in the header, and confirms the command palette no longer lists a reasoning action. The
+manual pass covers a narrow terminal, a short terminal with a six-row composer and a configuration
+with the mouse disabled.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the clear
 warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
-the preserved error after reopening, and the toast for a failure in another session.
+the preserved error after opening and closing the window again, and the toast for a failure in
+another session.
 
 ## The picture in the README
 
