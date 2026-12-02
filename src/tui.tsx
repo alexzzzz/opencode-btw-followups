@@ -205,9 +205,13 @@ export default {
         })
       },
       spoken,
+      current: routeSession,
       windowSession: () => windowSession(),
       notify(notice) {
         tell(notice.message, notice.variant, notice.title, notice.duration)
+      },
+      raise(sessionID) {
+        openSession(sessionID)
       },
       releasePlayback,
       publish(next) {
@@ -267,7 +271,7 @@ export default {
       return true
     }
 
-    const openSession = (sessionID: string | undefined, question?: string) => {
+    function openSession(sessionID: string | undefined, question?: string) {
       if (!sessionID) {
         tell("Open a session first", "warning")
         return

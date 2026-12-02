@@ -38,8 +38,10 @@ export type ThreadAdapters = {
   readonly reasoning: () => boolean
   readonly onDeleted: (handler: (sessionID: string) => void) => () => void
   readonly spoken: (sessionID: string) => number
+  readonly current: () => string | undefined
   readonly windowSession: () => string | undefined
   readonly notify: (notice: Notice) => void
+  readonly raise: (sessionID: string) => void
   readonly releasePlayback: (sessionID: string) => void
   readonly publish: (sides: Sides) => void
 }
@@ -147,6 +149,16 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
         return "empty"
       }
       commit(addTurn(sides, sessionID, { question, answer }, adapters.spoken(sessionID)))
+      try {
+        if (adapters.current() === sessionID) adapters.raise(sessionID)
+      } catch (error) {
+        adapters.notify({
+          message: errorMessage(error),
+          variant: "error",
+          title: "/btw did not open",
+          duration: 6000,
+        })
+      }
       return "answered"
     } catch (error) {
       if (call.signal.aborted) return "dropped"

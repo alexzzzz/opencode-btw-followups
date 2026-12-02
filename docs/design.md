@@ -647,10 +647,12 @@ not un-asked by closing the view, and the loop keeps draining while no window is
 question asked is answered whether the view is down or not. The header counts what waits, so
 nothing leaves silently with the frame.
 
-An arriving answer never raises the window. The thread records an answer without asking the
-terminal to present it, so a window the reader closed stays closed and an answer that lands behind
-it waits to be read. The badge is the sign of active, pending or failed work and shows while that
-work is outstanding; the reader opens the window from it while it shows, or with `Ctrl+Up` or the
+An arriving answer raises the window only when the reader is in the session it belongs to, because
+a reader who moved to another conversation chose that conversation and should not be pulled back.
+The raise runs after the turn is stored and in its own failure boundary: a raise that throws becomes
+a toast and leaves the stored answer, the queue and the pause alone. An answer that lands in another
+session waits to be read, and the badge is the sign of active, pending or failed work while it is
+outstanding; the reader opens that window from the badge while it shows, or with `Ctrl+Up` or the
 command.
 
 An empty answer or an exception stores the failure and puts the original failed batch back at
@@ -977,10 +979,10 @@ block, a click held off during a reveal, whole-thread copying by keyboard and mo
 release over `copy thread`, switching sessions with a window up, the line between two exchanges,
 the markdown of a finished answer and the same answer after reopening, and the two presses that
 clear a thread. The window pass also opens the window from the command, from the badge and from
-`Ctrl+Up`, closes it during an answer and confirms it stays closed when the answer lands, toggles
-reasoning in the header, and confirms the command palette no longer lists a reasoning action. The
-manual pass covers a narrow terminal, a short terminal with a six-row composer and a configuration
-with the mouse disabled.
+`Ctrl+Up`, closes it during an answer and confirms it returns when the answer lands while the reader
+stays in that session and stays closed when the reader moved away, toggles reasoning in the header,
+and confirms the command palette no longer lists a reasoning action. The manual pass covers a narrow
+terminal, a short terminal with a six-row composer and a configuration with the mouse disabled.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the clear
 warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
