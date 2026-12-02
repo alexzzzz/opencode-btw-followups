@@ -13,7 +13,6 @@ An OpenCode plugin that gives side questions a thread of their own.
 - [Working in the window](#working-in-the-window)
   - [Reasoning in side answers](#reasoning-in-side-answers)
 - [Things to keep in mind](#things-to-keep-in-mind)
-- [Compatibility](#compatibility)
 - [Agent instructions](#agent-instructions)
   - [Install](#install)
   - [Update](#update)
@@ -78,12 +77,6 @@ Side answers use the least reasoning the model offers by default: `off` when it 
 - **Tools:** The model cannot use tools in the side window. It cannot read files, run commands, or take other actions. If it tries to use a tool, the answer may fail, and the window shows the question that failed.
 - **Storage:** Threads are kept in memory only. They are lost when OpenCode stops or when you delete the session.
 - **Terminal:** The window needs a terminal that is at least 15 rows tall.
-
-## Compatibility
-
-The minimum tested host is OpenCode 2.0.19 with `@opencode/plugin` 2.0.19, OpenTUI 0.5.12, and Solid 1.9.12. The current tested host is OpenCode 2.4.2 with `@opencode/plugin` 2.4.2, OpenTUI 0.9.9, and Solid 1.9.20.
-
-The package supports OpenCode 2.x hosts that provide OpenTUI `>=0.5.12 <0.10.0` and Solid `>=1.9.12 <2.0.0`. Versions between the minimum and current tested versions are not each tested separately.
 
 ## Agent instructions
 
