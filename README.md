@@ -70,11 +70,7 @@ If an answer is empty or a request throws an error, the queue pauses. The failed
 
 ### Reasoning in side answers
 
-The header shows how much side answers reason. It reads `reasoning as is` at first, and clicking it asks for the least reasoning the model offers. When the model can turn reasoning off, the label reads `reasoning off`. When it cannot, but has a cheaper level such as `low` or `minimal`, the label names that level instead. The header cell is the only toggle; there is no command palette action and no keyboard shortcut for it. On a panel too narrow to draw the cell, there is no reasoning toggle.
-
-The setting applies to the next question you ask, including one already waiting in the queue. A request that has already gone out keeps the setting it was sent with. It belongs to the plugin rather than to a session, so every window shows the same value, and it survives closing the window and restarting OpenCode.
-
-Side questions still use your session's model, and your main conversation keeps its own reasoning setting either way. Turning the toggle off asks the provider to skip reasoning when it can, or to use its cheapest cheaper level when it cannot skip reasoning completely. The level comes from the model's own catalogue, and the toast names the level the request will use. Some models offer nothing cheaper than `high`; for those the label reads `reasoning n/a` whatever the toggle says, and clicking it says the model has no useful reasoning level and leaves the setting alone. The question is still asked, and the answer may still think.
+The header cell toggles reasoning for side answers. Click it to use the least reasoning the model offers, or `off` when the model can disable it. The setting applies to the next question, including queued questions, and survives closing the window. Some models offer no cheaper level; the cell reads `reasoning n/a` and the setting stays unchanged.
 
 ## Things to keep in mind
 
