@@ -36,7 +36,6 @@ export default {
     const reasoningSettings = createReasoningSettings({
       read: async () => enabledOf(await reasoningRpc.get({})),
       write: async (enabled) => enabledOf(await reasoningRpc.set({ enabled })),
-      clock: () => Date.now(),
       onChange: setReasoningOn,
     })
 

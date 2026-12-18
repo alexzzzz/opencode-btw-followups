@@ -3,7 +3,7 @@ export const HISTORY_LIMIT = 200
 export type Browse = {
   readonly index: number | null
   readonly draft: string
-  readonly snapshot: string
+  readonly recalledText: string
 }
 
 export type Recall = {
@@ -12,7 +12,7 @@ export type Recall = {
   readonly cursor: number
 }
 
-export const NOT_BROWSING: Browse = Object.freeze({ index: null, draft: "", snapshot: "" })
+export const NOT_BROWSING: Browse = Object.freeze({ index: null, draft: "", recalledText: "" })
 
 export const remembered = (items: readonly string[], question: string): readonly string[] => {
   const asked = question.trim()
@@ -23,7 +23,7 @@ export const remembered = (items: readonly string[], question: string): readonly
 
 export const draftOnClose = (browse: Browse, text: string): string => {
   if (browse.index === null) return text
-  return browse.snapshot === text ? browse.draft : text
+  return browse.recalledText === text ? browse.draft : text
 }
 
 export const recalled = (
@@ -40,20 +40,20 @@ export const recalled = (
     if (direction === 1) return undefined
     const index = items.length - 1
     const question = items[index]!
-    return { browse: { index, draft: text, snapshot: question }, text: question, cursor: 0 }
+    return { browse: { index, draft: text, recalledText: question }, text: question, cursor: 0 }
   }
   const index = browse.index + direction
   if (index < 0) return undefined
   if (index >= items.length) {
     return {
-      browse: { index: null, draft: browse.draft, snapshot: "" },
+      browse: { index: null, draft: browse.draft, recalledText: "" },
       text: browse.draft,
       cursor: browse.draft.length,
     }
   }
   const question = items[index]!
   return {
-    browse: { index, draft: browse.draft, snapshot: question },
+    browse: { index, draft: browse.draft, recalledText: question },
     text: question,
     cursor: direction === -1 ? 0 : question.length,
   }

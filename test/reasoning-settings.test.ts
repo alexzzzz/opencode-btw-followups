@@ -29,7 +29,6 @@ type WriteCall = {
 const setup = (read: Promise<boolean | undefined>) => {
   const writes: WriteCall[] = []
   const changes: boolean[] = []
-  let ticks = 0
   const settings = createReasoningSettings({
     read: () => read,
     write(enabled) {
@@ -37,7 +36,6 @@ const setup = (read: Promise<boolean | undefined>) => {
       writes.push({ enabled, call })
       return call.promise
     },
-    clock: () => ++ticks,
     onChange: (enabled) => changes.push(enabled),
   })
   return { settings, writes, changes }
@@ -59,21 +57,20 @@ describe("the reasoning setting controller", () => {
     read.resolve(true)
     await ready
     expect(prepared).toBe(true)
-    expect(settings.current()).toBe(true)
     expect(writes).toEqual([])
     expect(changes).toEqual([true])
   })
 
   test("a missing stored setting starts off without a write", async () => {
     const read = deferred<boolean | undefined>()
-    const { settings, writes } = setup(read.promise)
+    const { settings, writes, changes } = setup(read.promise)
 
     const ready = settings.prepare()
     read.resolve(undefined)
 
     expect(await ready).toBe(false)
-    expect(settings.current()).toBe(false)
     expect(writes).toEqual([])
+    expect(changes).toEqual([])
   })
 
   test("a toggle made before the load completes wins over the late response", async () => {
@@ -81,7 +78,6 @@ describe("the reasoning setting controller", () => {
     const { settings, writes, changes } = setup(read.promise)
 
     const toggled = settings.toggle()
-    expect(settings.current()).toBe(true)
     expect(changes).toEqual([true])
     await flush()
     expect(writes).toEqual([])
@@ -89,36 +85,38 @@ describe("the reasoning setting controller", () => {
     read.resolve(false)
     await flush()
     expect(writes.map((entry) => entry.enabled)).toEqual([true])
-    expect(settings.current()).toBe(true)
+    expect(changes).toEqual([true])
 
     writes[0]!.call.resolve(true)
     await toggled
-    expect(settings.current()).toBe(true)
+    expect(changes).toEqual([true])
   })
 
   test("rapid toggles write in order and the last toggle wins", async () => {
     const read = deferred<boolean | undefined>()
-    const { settings, writes } = setup(read.promise)
+    const { settings, writes, changes } = setup(read.promise)
     read.resolve(false)
     await flush()
 
     const first = settings.toggle()
-    expect(settings.current()).toBe(true)
+    expect(changes).toEqual([true])
     await flush()
     expect(writes.map((entry) => entry.enabled)).toEqual([true])
 
     const second = settings.toggle()
-    expect(settings.current()).toBe(false)
+    expect(changes).toEqual([true, false])
     await flush()
     expect(writes.map((entry) => entry.enabled)).toEqual([true])
 
     writes[0]!.call.resolve(true)
     await flush()
     expect(writes.map((entry) => entry.enabled)).toEqual([true, false])
+    expect(changes).toEqual([true, false])
 
     writes[1]!.call.resolve(false)
     await Promise.all([first, second])
-    expect(settings.current()).toBe(false)
+    expect(await settings.prepare()).toBe(false)
+    expect(changes).toEqual([true, false])
   })
 
   test("a rejected write rolls back and leaves the next write usable", async () => {
@@ -128,25 +126,25 @@ describe("the reasoning setting controller", () => {
     await flush()
 
     const failed = settings.toggle()
-    expect(settings.current()).toBe(true)
+    expect(changes).toEqual([true])
     await flush()
     writes[0]!.call.reject(new Error("disk full"))
     await failed
-    expect(settings.current()).toBe(false)
     expect(changes).toEqual([true, false])
 
     const retried = settings.toggle()
-    expect(settings.current()).toBe(true)
+    expect(changes).toEqual([true, false, true])
     await flush()
     expect(writes.map((entry) => entry.enabled)).toEqual([true, true])
     writes[1]!.call.resolve(true)
     await retried
-    expect(settings.current()).toBe(true)
+    expect(await settings.prepare()).toBe(true)
+    expect(changes).toEqual([true, false, true])
   })
 
   test("a generation waits for a pending write", async () => {
     const read = deferred<boolean | undefined>()
-    const { settings, writes } = setup(read.promise)
+    const { settings, writes, changes } = setup(read.promise)
     read.resolve(false)
     await flush()
 
@@ -168,5 +166,6 @@ describe("the reasoning setting controller", () => {
     await toggled
     expect(done).toBe(true)
     expect(prepared).toBe(true)
+    expect(changes).toEqual([true])
   })
 })

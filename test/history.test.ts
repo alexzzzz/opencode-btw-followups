@@ -47,20 +47,20 @@ describe("draftOnClose", () => {
   })
 
   test("a recalled question left untouched is not the draft", () => {
-    expect(draftOnClose({ index: 2, draft: "", snapshot: "third" }, "third")).toBe("")
+    expect(draftOnClose({ index: 2, draft: "", recalledText: "third" }, "third")).toBe("")
     expect(
-      draftOnClose({ index: 1, draft: "half a thought", snapshot: "second" }, "second"),
+      draftOnClose({ index: 1, draft: "half a thought", recalledText: "second" }, "second"),
     ).toBe("half a thought")
   })
 
   test("a recalled question edited in the field is the draft", () => {
     expect(
-      draftOnClose({ index: 2, draft: "", snapshot: "third" }, "third, but narrower"),
+      draftOnClose({ index: 2, draft: "", recalledText: "third" }, "third, but narrower"),
     ).toBe("third, but narrower")
   })
 
   test("a recalled question cleared in the field leaves no draft behind", () => {
-    expect(draftOnClose({ index: 2, draft: "half a thought", snapshot: "third" }, "")).toBe("")
+    expect(draftOnClose({ index: 2, draft: "half a thought", recalledText: "third" }, "")).toBe("")
   })
 
   test("a full history trimmed after recall keeps the original draft", () => {
@@ -80,7 +80,7 @@ describe("recalled", () => {
     const move = recalled(asked, NOT_BROWSING, -1, "", 0)
 
     expect(move).toEqual({
-      browse: { index: 2, draft: "", snapshot: "third" },
+      browse: { index: 2, draft: "", recalledText: "third" },
       text: "third",
       cursor: 0,
     })
@@ -89,7 +89,7 @@ describe("recalled", () => {
   test("up again walks back to the one before", () => {
     const move = recalled(
       asked,
-      { index: 2, draft: "", snapshot: "third" },
+      { index: 2, draft: "", recalledText: "third" },
       -1,
       "third",
       0,
@@ -97,19 +97,19 @@ describe("recalled", () => {
 
     expect(move?.text).toBe("second")
     expect(move?.browse.index).toBe(1)
-    expect(move?.browse.snapshot).toBe("second")
+    expect(move?.browse.recalledText).toBe("second")
   })
 
   test("up at the oldest question stays there", () => {
     expect(
-      recalled(asked, { index: 0, draft: "", snapshot: "first" }, -1, "first", 0),
+      recalled(asked, { index: 0, draft: "", recalledText: "first" }, -1, "first", 0),
     ).toBeUndefined()
   })
 
   test("down walks forward again and lands at the end of the question", () => {
     const move = recalled(
       asked,
-      { index: 1, draft: "", snapshot: "second" },
+      { index: 1, draft: "", recalledText: "second" },
       1,
       "second",
       6,
@@ -117,21 +117,21 @@ describe("recalled", () => {
 
     expect(move?.text).toBe("third")
     expect(move?.browse.index).toBe(2)
-    expect(move?.browse.snapshot).toBe("third")
+    expect(move?.browse.recalledText).toBe("third")
     expect(move?.cursor).toBe("third".length)
   })
 
   test("down past the newest leaves the composer as empty as it was entered", () => {
     const move = recalled(
       asked,
-      { index: 2, draft: "", snapshot: "third" },
+      { index: 2, draft: "", recalledText: "third" },
       1,
       "third",
       5,
     )
 
     expect(move).toEqual({
-      browse: { index: null, draft: "", snapshot: "" },
+      browse: { index: null, draft: "", recalledText: "" },
       text: "",
       cursor: 0,
     })
@@ -150,7 +150,7 @@ describe("recalled", () => {
     const move = recalled(asked, NOT_BROWSING, -1, "why", 0)
 
     expect(move?.text).toBe("third")
-    expect(move?.browse).toEqual({ index: 2, draft: "why", snapshot: "third" })
+    expect(move?.browse).toEqual({ index: 2, draft: "why", recalledText: "third" })
   })
 
   test("the empty composer is read as the start wherever the cursor is reported", () => {
@@ -160,19 +160,19 @@ describe("recalled", () => {
 
   test("a recalled question takes up and down at its own ends only", () => {
     expect(
-      recalled(asked, { index: 2, draft: "", snapshot: "third" }, -1, "third", 2),
+      recalled(asked, { index: 2, draft: "", recalledText: "third" }, -1, "third", 2),
     ).toBeUndefined()
     expect(
-      recalled(asked, { index: 2, draft: "", snapshot: "third" }, -1, "third", 0)?.text,
+      recalled(asked, { index: 2, draft: "", recalledText: "third" }, -1, "third", 0)?.text,
     ).toBe("second")
     expect(
-      recalled(asked, { index: 0, draft: "", snapshot: "first" }, 1, "first", 5)?.text,
+      recalled(asked, { index: 0, draft: "", recalledText: "first" }, 1, "first", 5)?.text,
     ).toBe("second")
   })
 
   test("a cursor past the end of the text still counts as the end", () => {
     expect(
-      recalled(asked, { index: 0, draft: "", snapshot: "first" }, 1, "first", 99)?.text,
+      recalled(asked, { index: 0, draft: "", recalledText: "first" }, 1, "first", 99)?.text,
     ).toBe("second")
   })
 
@@ -192,11 +192,11 @@ describe("recalled", () => {
 
   test("the list and the position it is given are left alone", () => {
     const items = ["one", "two"]
-    const browse = { index: 1, draft: "typed", snapshot: "two" }
+    const browse = { index: 1, draft: "typed", recalledText: "two" }
     const move = recalled(items, browse, -1, "two", 0)
 
     expect(items).toEqual(["one", "two"])
-    expect(browse).toEqual({ index: 1, draft: "typed", snapshot: "two" })
+    expect(browse).toEqual({ index: 1, draft: "typed", recalledText: "two" })
     expect(move?.browse).not.toBe(browse)
   })
 })

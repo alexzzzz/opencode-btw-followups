@@ -147,9 +147,9 @@ The list belongs to the session's side thread and sits in `SideState.asked` besi
 because it is a fact about what that session asked. A question is stored trimmed, because the
 composer already trims it before asking. A clear keeps the list: `Delete` drops the turns the
 thread would resend, and what the reader typed is not one of them. The walk itself lives in the
-window, an index, the saved draft and the text of the question actually recalled, because a
-position means nothing once the window is down, and the draft is what the window writes back to
-`SideState.draft`. What the window writes back is the field it can see, not the saved draft,
+window as an index, the saved draft and `recalledText`, the text of the question actually
+recalled, because a position means nothing once the window is down, and the draft is what the
+window writes back to `SideState.draft`. What the window writes back is the field it can see, not the saved draft,
 whenever the two disagree: an edited recalled question is work the reader typed, and only a
 recalled question left exactly as it was recalled is still not a draft. The comparison is
 against the recalled text saved when the walk entered that question, not against the item
@@ -926,20 +926,24 @@ with, because the server read the stored setting when the request arrived and ap
 to that request alone.
 
 The terminal side owns the loading, writing and rollback order in one pure controller,
-`src/reasoning-settings.ts`, with RPC read and write and the clock injected as adapters and
+`src/reasoning-settings.ts`, with RPC read and write injected as adapters and
 `test/reasoning-settings.test.ts` holding the rules. The controller loads the stored setting
-once, keeps the current header value, toggles optimistically and serializes writes, and prepares
-each generation. Preparing a generation waits for the initial load to finish before writing or
-reporting the effective value, and waits for any pending write to settle before `session.generate`
-is called, so the server's stored setting is the value the request was prepared with. A question
-asked immediately after startup therefore waits for the stored setting instead of a default off,
-and a click followed in the same tick by a send finishes its write before the request goes out.
-The default off is never persisted over an unknown stored setting without a reader toggle, so a
-fast question cannot rewrite a stored "reasoning as is". A toggle made before the load completes
-marks the setting as user-chosen, so the late load response cannot overwrite the header or the
-value. Writes run in the order the toggles were made so the last toggle wins, and a rejected
-write rolls the header back to the last confirmed setting and leaves the write chain usable for
-the next toggle. The server hook, storage key and RPC contract stay unchanged.
+once, reports changes through the header signal, toggles optimistically and serializes writes,
+and prepares each generation. Each toggle carries the next sequence number, and only a write
+that still carries the latest number changes the header; a superseded write updates the
+confirmed value alone. No clock is needed, because writes run in order and the sequence number
+alone decides which toggle is still the reader's latest. Preparing a generation waits for the
+initial load to finish before writing or reporting the effective value, and waits for any
+pending write to settle before `session.generate` is called, so the server's stored setting is
+the value the request was prepared with. A question asked immediately after startup therefore
+waits for the stored setting instead of a default off, and a click followed in the same tick by
+a send finishes its write before the request goes out. The default off is never persisted over
+an unknown stored setting without a reader toggle, so a fast question cannot rewrite a stored
+"reasoning as is". A toggle made before the load completes marks the setting as user-chosen, so
+the late load response cannot overwrite the header or the value. Writes run in the order the
+toggles were made so the last toggle wins, and a rejected write rolls the header back to the
+last confirmed setting and leaves the write chain usable for the next toggle. The server hook,
+storage key and RPC contract stay unchanged.
 
 `src/reasoning.ts` carries no comment. Each row's reason is above, beside the protocol schema
 that declares the option, and a comment in the module would be a second copy of that fact.
