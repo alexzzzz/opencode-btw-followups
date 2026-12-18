@@ -80,8 +80,6 @@ export type AnswerPointer = {
 
 export type SelectionGuard = () => boolean
 
-const SNIPPET = 40
-
 export const emptyPointer: AnswerPointer = { place: undefined, rail: "", copy: "" }
 
 const LEAVES = new Set(["text", "escape", "codespan", "html"])
@@ -245,14 +243,3 @@ export const samePointer = (before: AnswerPointer, after: AnswerPointer) =>
   before.rail === after.rail &&
   before.copy === after.copy
 
-const firstLine = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line.length > 0) ?? ""
-
-export const copiedLabel = (text: string) => {
-  const line = firstLine(text)
-  if (line === "") return "Copied."
-  return line.length > SNIPPET ? `Copied: ${line.slice(0, SNIPPET)}…` : `Copied: ${line}`
-}

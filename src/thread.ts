@@ -21,13 +21,6 @@ export type GenerateCall = {
   readonly signal: AbortSignal
 }
 
-export type Notice = {
-  readonly message: string
-  readonly variant: "info" | "success" | "warning" | "error"
-  readonly title?: string | undefined
-  readonly duration?: number | undefined
-}
-
 export type ThreadAdapters = {
   readonly generate: (
     sessionID: string,
@@ -39,8 +32,6 @@ export type ThreadAdapters = {
   readonly onDeleted: (handler: (sessionID: string) => void) => () => void
   readonly spoken: (sessionID: string) => number
   readonly current: () => string | undefined
-  readonly windowSession: () => string | undefined
-  readonly notify: (notice: Notice) => void
   readonly raise: (sessionID: string) => void
   readonly releasePlayback: (sessionID: string) => void
   readonly publish: (sides: Sides) => void
@@ -89,24 +80,16 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
     question?: string | undefined,
     questions?: readonly string[],
   ) => {
-    if (sessionID) {
-      const state = view(sessionID)
-      edit(sessionID, {
-        failure: { message, title, question },
-        ...(question === undefined
-          ? {}
-          : {
-              paused: true,
-              pending: [...(questions ?? [question]), ...state.pending],
-            }),
-      })
-      if (adapters.windowSession() === sessionID) return
-    }
-    adapters.notify({
-      message: question ? `${message}\n\nQuestion: ${question}` : message,
-      variant: "error",
-      title,
-      duration: 6000,
+    if (!sessionID) return
+    const state = view(sessionID)
+    edit(sessionID, {
+      failure: { message, title, question },
+      ...(question === undefined
+        ? {}
+        : {
+            paused: true,
+            pending: [...(questions ?? [question]), ...state.pending],
+          }),
     })
   }
 
@@ -151,14 +134,7 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
       commit(addTurn(sides, sessionID, { question, answer }, adapters.spoken(sessionID)))
       try {
         if (adapters.current() === sessionID) adapters.raise(sessionID)
-      } catch (error) {
-        adapters.notify({
-          message: errorMessage(error),
-          variant: "error",
-          title: "/btw did not open",
-          duration: 6000,
-        })
-      }
+      } catch {}
       return "answered"
     } catch (error) {
       if (call.signal.aborted) return "dropped"

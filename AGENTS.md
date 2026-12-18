@@ -99,7 +99,7 @@ copies drift.
   see why work stopped and choose a new question or an explicit retry before it resumes.
 - Raise the window for an answer only when the reader is in the session it belongs to, because a
   reader who moved to another session chose that conversation; the raise runs after the turn is
-  stored, and a raise that fails is a toast that cannot re-queue the answer or pause the queue.
+  stored, and a raise that fails is swallowed and cannot re-queue the answer or pause the queue.
 - Write out each new answer once, and only once. The computation behind the reveal runs on every
   write to the side state, not only when a turn is added, and an answer lands as two writes a
   couple of milliseconds apart, so the window remembers the turn it is playing and ignores the
@@ -297,7 +297,7 @@ copies drift.
 - Start at the cheapest level the catalogue offers, `off` when it can turn reasoning fully off,
   because a side question is a glance and a level of `high` or above is the default the reader
   already pays. A missing stored value starts there, and a click asks for the session's own
-  reasoning. The header and the toast name the level, and a model with no usable level stays
+  reasoning. The header names the level, and a model with no usable level stays
   unsupported. `src/reasoning.ts` owns the choice, and `test/reasoning.test.ts` holds it.
 
 ## Agent skills

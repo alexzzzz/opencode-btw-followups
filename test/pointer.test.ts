@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 import { RAIL } from "../src/rail.ts"
 import {
   answerToken,
-  copiedLabel,
   pointerAt,
   samePointer,
   type AnswerToken,
@@ -271,14 +270,3 @@ describe("the current host's markdown blocks", () => {
   })
 })
 
-describe("the label after a copy", () => {
-  test("names the first line and cuts a long one", () => {
-    expect(copiedLabel("bun run check\n\nthen push")).toBe("Copied: bun run check")
-    const long = "a".repeat(80)
-    expect(copiedLabel(`\n\n${long}`)).toBe(`Copied: ${"a".repeat(40)}…`)
-  })
-
-  test("says only that it copied when there is no line to name", () => {
-    expect(copiedLabel("\n\n")).toBe("Copied.")
-  })
-})

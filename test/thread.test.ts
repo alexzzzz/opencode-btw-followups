@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createSessionThread, type GenerateCall, type Notice, type SessionThread } from "../src/thread.ts"
+import { createSessionThread, type GenerateCall, type SessionThread } from "../src/thread.ts"
 import { stateOf, type SideState, type Sides } from "../src/state.ts"
 
 const a = "ses_a"
@@ -32,14 +32,12 @@ type Harness = {
   readonly view: (sessionID: string) => SideState
   readonly published: () => Sides
   readonly calls: () => readonly Call[]
-  readonly notices: () => readonly Notice[]
   readonly raised: () => readonly string[]
   readonly released: () => readonly string[]
   readonly answer: (text: string) => Promise<void>
   readonly reject: (error: unknown) => Promise<void>
   readonly deleteSession: (sessionID: string) => void
   readonly setCurrent: (sessionID: string | undefined) => void
-  readonly setWindow: (sessionID: string | undefined) => void
   readonly setSpoken: (count: number) => void
   readonly setReasoning: (value: boolean) => void
   readonly setRaiseThrows: (value: boolean) => void
@@ -50,13 +48,11 @@ const harness = (): Harness => {
   let published: Sides = new Map()
   const waiting: Deferred<{ text: string }>[] = []
   const calls: Call[] = []
-  const notices: Notice[] = []
   const raised: string[] = []
   const released: string[] = []
   let deleted: ((sessionID: string) => void) | undefined
   let stopped = false
   let currentID: string | undefined
-  let windowID: string | undefined
   let spokenCount = 0
   let reasoningOn = true
   let raiseThrows = false
@@ -77,10 +73,6 @@ const harness = (): Harness => {
     },
     spoken: () => spokenCount,
     current: () => currentID,
-    windowSession: () => windowID,
-    notify(notice) {
-      notices.push(notice)
-    },
     raise(sessionID) {
       if (raiseThrows) throw new Error("the window did not open")
       raised.push(sessionID)
@@ -102,7 +94,6 @@ const harness = (): Harness => {
     view: (sessionID) => stateOf(published, sessionID),
     published: () => published,
     calls: () => calls,
-    notices: () => notices,
     raised: () => raised,
     released: () => released,
     answer: async (text) => {
@@ -120,9 +111,6 @@ const harness = (): Harness => {
     deleteSession: (sessionID) => deleted?.(sessionID),
     setCurrent: (sessionID) => {
       currentID = sessionID
-    },
-    setWindow: (sessionID) => {
-      windowID = sessionID
     },
     setSpoken: (count) => {
       spokenCount = count
@@ -155,20 +143,16 @@ describe("one request in flight, in order", () => {
 
   test("a question asked while no window is up is still answered", async () => {
     const h = harness()
-    h.setWindow(undefined)
     h.thread.ask(a, "asked in the dark")
 
     await h.answer("an answer anyway")
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["asked in the dark"])
-    expect(h.notices()).toEqual([])
   })
 
   test("a successful queue keeps draining while the window is closed", async () => {
     const h = harness()
-    h.setWindow(a)
     h.thread.ask(a, "first")
     h.thread.ask(a, "second")
-    h.setWindow(undefined)
 
     await h.answer("answer one")
     expect(h.calls()).toHaveLength(2)
@@ -177,7 +161,6 @@ describe("one request in flight, in order", () => {
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["first", "second"])
     expect(h.view(a).pending).toEqual([])
     expect(h.view(a).paused).toBe(false)
-    expect(h.notices()).toEqual([])
   })
 
   test("an answer in the reader's session raises the window for it", async () => {
@@ -206,14 +189,6 @@ describe("one request in flight, in order", () => {
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["still counts"])
     expect(h.view(a).pending).toEqual([])
     expect(h.view(a).paused).toBe(false)
-    expect(h.notices()).toEqual([
-      {
-        message: "the window did not open",
-        variant: "error",
-        title: "/btw did not open",
-        duration: 6000,
-      },
-    ])
   })
 
   test("the message count when the answer landed travels with the turn", async () => {
@@ -299,7 +274,6 @@ describe("a failed request", () => {
     expect(state.turns).toEqual([])
     expect(state.failure?.question).toBe("why did step two fail")
     expect(state.failure?.title).toBe("No answer came back")
-    expect(h.notices()[0]?.message).toContain("why did step two fail")
   })
 
   test("a thrown answer preserves the question and stops the queue", async () => {
@@ -313,8 +287,6 @@ describe("a failed request", () => {
     expect(h.view(a).pending).toEqual(["first", "second"])
     expect(h.view(a).active).toBeUndefined()
     expect(h.calls()).toHaveLength(1)
-    expect(h.notices()).toHaveLength(1)
-    expect(h.notices()[0]?.message).toContain("first")
   })
 
   test("an empty answer preserves the failed question and the pending tail", async () => {
@@ -395,19 +367,6 @@ describe("a failed request", () => {
     expect(h.calls()[2]?.prompt).toContain("2. third")
   })
 
-  test("a thrown answer with the window open preserves the tail without a toast", async () => {
-    const h = harness()
-    h.setWindow(a)
-    h.thread.ask(a, "first")
-    h.thread.ask(a, "second")
-    await h.reject(new Error("model went away"))
-
-    expect(h.view(a).pending).toEqual(["first", "second"])
-    expect(h.view(a).paused).toBe(true)
-    expect(h.calls()).toHaveLength(1)
-    expect(h.notices()).toEqual([])
-  })
-
   test("a failed session does not block another session's queue", async () => {
     const h = harness()
     h.thread.ask(a, "first")
@@ -423,28 +382,14 @@ describe("a failed request", () => {
     expect(h.view(b).turns.map((item) => item.turn.question)).toEqual(["other session"])
   })
 
-  test("a failure while the window is for that session stays off the toast", async () => {
+  test("a failure in another session stores its failure with the queue preserved", async () => {
     const h = harness()
-    h.setWindow(a)
-    h.thread.ask(a, "quiet")
-    h.thread.ask(a, "still waiting")
-    await h.answer("")
-
-    expect(h.view(a).failure).toBeDefined()
-    expect(h.view(a).pending).toEqual(["quiet", "still waiting"])
-    expect(h.view(a).paused).toBe(true)
-    expect(h.calls()).toHaveLength(1)
-    expect(h.notices()).toEqual([])
-  })
-
-  test("a failure in another session still reaches the toast with the queue preserved", async () => {
-    const h = harness()
-    h.setWindow(b)
+    h.setCurrent(b)
     h.thread.ask(a, "loud")
     h.thread.ask(a, "still waiting")
     await h.answer("")
 
-    expect(h.notices()).toHaveLength(1)
+    expect(h.view(a).failure).toBeDefined()
     expect(h.view(a).pending).toEqual(["loud", "still waiting"])
     expect(h.view(a).paused).toBe(true)
     expect(h.calls()).toHaveLength(1)

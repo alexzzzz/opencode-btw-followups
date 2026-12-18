@@ -1,7 +1,6 @@
 import { createSignal, Show } from "solid-js"
 import type { Plugin } from "@opencode/plugin/tui"
-import { createSessionThread, type Notice, type SessionThread } from "./thread.ts"
-import { copiedLabel } from "./pointer.ts"
+import { createSessionThread, type SessionThread } from "./thread.ts"
 import { opensFromSession, SESSION_OPEN_BIND } from "./interaction.ts"
 import { createSyntaxStyle } from "./syntax.ts"
 import { panelHeights } from "./layout.ts"
@@ -24,10 +23,6 @@ type Resizable = {
   on(event: "resize", handler: () => void): void
   off(event: "resize", handler: () => void): void
 }
-
-type ToastVariant = Notice["variant"]
-
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export default {
   id: ID,
@@ -52,17 +47,6 @@ export default {
     const resizeEvents = context.renderer as unknown as Resizable
     const followRows = () => setRows(context.renderer.terminalHeight)
     resizeEvents.on("resize", followRows)
-
-    const tell = (message: string, variant: ToastVariant, title = "/btw", duration?: number) => {
-      try {
-        context.ui.toast.show({
-          title,
-          message,
-          variant,
-          ...(duration === undefined ? {} : { duration }),
-        })
-      } catch {}
-    }
 
     const writeReasoning = (enabled: boolean) => {
       if (storedReasoning === enabled && reasoningWrite === undefined) return Promise.resolve()
@@ -112,39 +96,18 @@ export default {
 
     const flipReasoning = () => {
       const model = reasoningModel()
-      if (!model || reasoningSupport(model) === "unsupported") {
-        tell(
-          "This model has no known way to turn reasoning off, so side answers keep thinking.",
-          "warning",
-          "/btw",
-          3000,
-        )
-        return
-      }
-      const decision = reasoningOptions(model, false)
+      if (!model || reasoningSupport(model) === "unsupported") return
       const enabled = !reasoningOn()
       const token = ++flipToken
       setReasoningOn(enabled)
       void writeReasoning(enabled)
         .then((answer) => {
           if (token !== flipToken) return
-          const stored = enabledOf(answer) ?? enabled
-          setReasoningOn(stored)
-          tell(
-            stored
-              ? "Side answers keep the session's reasoning."
-              : decision.state === "reduced"
-                ? `Reasoning in side answers is ${decision.level}.`
-                : "Reasoning in side answers is off.",
-            "info",
-            "/btw",
-            2000,
-          )
+          setReasoningOn(enabledOf(answer) ?? enabled)
         })
-        .catch((error) => {
+        .catch(() => {
           if (token !== flipToken) return
           setReasoningOn(!enabled)
-          tell(errorMessage(error), "error")
         })
     }
 
@@ -170,26 +133,12 @@ export default {
       const whole = turns
         .map((item) => `Q: ${item.turn.question}\n\nA: ${item.turn.answer}`)
         .join("\n\n")
-      const copied = context.renderer.copyToClipboardOSC52(whole)
-      tell(
-        copied
-          ? `Thread copied: ${turns.length} ${turns.length === 1 ? "question" : "questions"}.`
-          : "This terminal will not take a clipboard write.",
-        copied ? "success" : "warning",
-        "/btw",
-        2000,
-      )
+      context.renderer.copyToClipboardOSC52(whole)
     }
 
     const copyBlock = (text: string) => {
       if (context.renderer.getSelection()?.getSelectedText()) return
-      const copied = context.renderer.copyToClipboardOSC52(text)
-      tell(
-        copied ? copiedLabel(text) : "This terminal will not take a clipboard write.",
-        copied ? "success" : "warning",
-        "/btw",
-        1500,
-      )
+      context.renderer.copyToClipboardOSC52(text)
     }
 
     const thread: SessionThread = createSessionThread({
@@ -206,10 +155,6 @@ export default {
       },
       spoken,
       current: routeSession,
-      windowSession: () => windowSession(),
-      notify(notice) {
-        tell(notice.message, notice.variant, notice.title, notice.duration)
-      },
       raise(sessionID) {
         openSession(sessionID)
       },
@@ -225,10 +170,6 @@ export default {
       if (
         panelHeights({ rows: height, listed: false, composerRows: 0, needed: 0 }).maxHeight === 0
       ) {
-        tell(
-          `This terminal is ${height} rows tall and too short for the window. Make it taller.`,
-          "warning",
-        )
         return false
       }
       let shown = false
@@ -272,14 +213,10 @@ export default {
     }
 
     function openSession(sessionID: string | undefined, question?: string) {
-      if (!sessionID) {
-        tell("Open a session first", "warning")
-        return
-      }
+      if (!sessionID) return
       try {
         if (!showWindow(sessionID)) return
-      } catch (error) {
-        tell(errorMessage(error), "error", "/btw did not open")
+      } catch {
         return
       }
       try {

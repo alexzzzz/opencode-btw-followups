@@ -649,8 +649,8 @@ nothing leaves silently with the frame.
 
 An arriving answer raises the window only when the reader is in the session it belongs to, because
 a reader who moved to another conversation chose that conversation and should not be pulled back.
-The raise runs after the turn is stored and in its own failure boundary: a raise that throws becomes
-a toast and leaves the stored answer, the queue and the pause alone. An answer that lands in another
+The raise runs after the turn is stored and in its own failure boundary: a raise that throws is
+swallowed and leaves the stored answer, the queue and the pause alone. An answer that lands in another
 session waits to be read, and the badge is the sign of active, pending or failed work while it is
 outstanding; the reader opens that window from the badge while it shows, or with `Ctrl+Up` or the
 command.
@@ -662,16 +662,16 @@ No later question starts automatically, and opening the window neither dismisses
 nor bypasses the pause.
 
 A new question or an explicit retry clears the failure and the pause, then drains the preserved
-queue in order. A failure in the window's own session stays in the transcript without a toast.
-A failure in a closed window or another session produces a toast, and the badge stays visible
+queue in order. A failure in the window's own session stays in the transcript. A failure in a
+closed window or another session stays stored for that session, and the badge stays visible
 for active, pending or failed work. A deleted session calls its request off, releases its playback
 memory and is not reported, because there is no conversation left to answer about.
 
 Opening a window is a transaction of its own. The plugin marks a session's window open only after
 the host accepts the dialog and its presentation options. If either call throws, the marker is
 cleared and the dialog is cleared only when this attempt opened it, because `dialog.clear()` closes
-whichever dialog is active and a throw from `show` may have opened nothing. The error is reported
-as a toast, and the session's stored failure, its retry question and the paused queue are left
+whichever dialog is active and a throw from `show` may have opened nothing. The error is
+swallowed, and the session's stored failure, its retry question and the paused queue are left
 alone, because a window that did not open says nothing about the question that failed. No
 open-window marker is left behind, so the badge and the command remain usable.
 
@@ -696,10 +696,6 @@ label and `Enter retry` in the footer are enabled only while the queue is paused
 is empty. Asking a new question is the other recovery path, and the placeholder says that it
 resumes the queue. A selection drag holds both retry paths off, like it holds the quick prompts
 and answer copying off.
-
-A toast the host refuses is swallowed. Every path that shows one has either written what matters
-into the session's state or has nothing else to say it with, and a throw from a click handler
-would replace the message the reader needed with one they cannot act on.
 
 ## Reasoning in a side answer
 
@@ -817,7 +813,7 @@ and `auto` would name a decision the model may not be making.
 The header cell is the only toggle, and on an unsupported model that toggle reports why instead of
 changing the setting. A setting changed where it cannot take effect has no visible result, and a
 reader told that reasoning is off while the answer still thinks has been told something false, so
-the unsupported state is the whole answer for that model. The toast after a reduced toggle names
+the unsupported state is the whole answer for that model. The header after a reduced toggle names
 that level too, so the change is described with the value that was sent.
 
 The command palette action that toggled reasoning is deliberately removed. A palette action can run
@@ -989,8 +985,8 @@ terminal, a short terminal with a six-row composer and a configuration with the 
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the clear
 warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
-the preserved error after opening and closing the window again, and the toast for a failure in
-another session.
+the preserved error after opening and closing the window again, and the stored failure and badge
+for a failure in another session.
 
 ## The picture in the README
 
