@@ -289,6 +289,69 @@ describe("a failed request", () => {
     expect(h.calls()).toHaveLength(1)
   })
 
+  test("an empty rejection message stores the documented fallback and retries", async () => {
+    const h = harness()
+    h.thread.ask(a, "first")
+    h.thread.ask(a, "second")
+    await h.reject(new Error(""))
+
+    expect(h.view(a).failure?.message).toBe("The side question threw something with no message.")
+    expect(h.view(a).failure?.question).toBe("first")
+    expect(h.view(a).pending).toEqual(["first", "second"])
+    expect(h.view(a).paused).toBe(true)
+    expect(h.calls()).toHaveLength(1)
+
+    h.thread.retry(a)
+    expect(h.calls()).toHaveLength(2)
+    expect(h.view(a).failure).toBeUndefined()
+    expect(h.view(a).paused).toBe(false)
+    expect(h.view(a).active).toBe("first\nsecond")
+    await h.answer("retried answer")
+    expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["first\nsecond"])
+  })
+
+  test("an empty string rejection stores the documented fallback", async () => {
+    const h = harness()
+    h.thread.ask(a, "first")
+    h.thread.ask(a, "second")
+    await h.reject("")
+
+    expect(h.view(a).failure?.message).toBe("The side question threw something with no message.")
+    expect(h.view(a).failure?.question).toBe("first")
+    expect(h.view(a).pending).toEqual(["first", "second"])
+    expect(h.view(a).paused).toBe(true)
+    expect(h.calls()).toHaveLength(1)
+  })
+
+  test("a whitespace-only rejection stores the documented fallback", async () => {
+    const h = harness()
+    h.thread.ask(a, "first")
+    h.thread.ask(a, "second")
+    await h.reject("   \n\t ")
+
+    expect(h.view(a).failure?.message).toBe("The side question threw something with no message.")
+    expect(h.view(a).failure?.question).toBe("first")
+    expect(h.view(a).pending).toEqual(["first", "second"])
+    expect(h.view(a).paused).toBe(true)
+    expect(h.calls()).toHaveLength(1)
+  })
+
+  test("a rejection message is trimmed", async () => {
+    const h = harness()
+    h.thread.ask(a, "first")
+    await h.reject(new Error("  model went away  \n"))
+
+    expect(h.view(a).failure?.message).toBe("model went away")
+  })
+
+  test("an unexpected crash with no message stores the documented fallback", () => {
+    const h = harness()
+    h.thread.crash(a, new Error("   "))
+
+    expect(h.view(a).failure?.message).toBe("The side question threw something with no message.")
+    expect(h.view(a).failure?.title).toBe("/btw did not run")
+  })
+
   test("an empty answer preserves the failed question and the pending tail", async () => {
     const h = harness()
     h.thread.ask(a, "first")
