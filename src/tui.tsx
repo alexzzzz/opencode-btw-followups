@@ -99,7 +99,6 @@ export default {
         await reasoningSettings.prepare()
         return context.client.session.generate({ sessionID, prompt }, { signal })
       },
-      reasoning: () => reasoningOn(),
       onDeleted(handler) {
         return context.data.on("session.deleted", (event) => {
           if (windowSession() === event.data.sessionID) lowerWindow()
