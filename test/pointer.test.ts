@@ -135,6 +135,13 @@ describe("the text a click copies", () => {
     expect(copied({ type: "space", raw: "\n\n" })).toBe("")
     expect(copied({ type: "code", raw: "```\n```", text: "\n" })).toBe("")
   })
+
+  test("falls back to the trimmed source of an html block when it has no display text", () => {
+    expect(copied({ type: "html", raw: "  <div>raw <b>html</b></div>\n", text: "" })).toBe(
+      "<div>raw <b>html</b></div>",
+    )
+    expect(copied({ type: "html", raw: " \n\t", text: "  " })).toBe("")
+  })
 })
 
 describe("a paragraph that grew in place", () => {
@@ -217,14 +224,28 @@ describe("the current host's markdown blocks", () => {
     children: Block[]
     ordered?: boolean
     start?: number
+    checked?: boolean
   }
 
-  const block = (kind: string, text: string, children: Block[] = []): Block => ({
+  const block = (
+    kind: string,
+    raw: string,
+    children: Block[] = [],
+    extra: Partial<Block> = {},
+  ): Block => ({
     kind,
-    raw: text,
-    text,
+    raw,
+    text: raw,
     children,
+    ...extra,
   })
+
+  const copyOf = (source: Block) =>
+    at(
+      surface([{ token: answerToken(source), renderable: { y: 0, height: 1 } }]),
+      2,
+      0,
+    ).copy
 
   test("copies the display text of a paragraph", () => {
     expect(answerToken(block("paragraph", "A bold paragraph."))).toMatchObject({
@@ -267,6 +288,89 @@ describe("the current host's markdown blocks", () => {
 
   test("a rule is still not copy text", () => {
     expect(answerToken(block("rule", "---")).type).toBe("hr")
+  })
+
+  test("copies the trimmed raw source of an html block with no display text", () => {
+    expect(
+      copyOf(block("html", "  <div>raw <b>html</b></div>\n", [], { text: "" })),
+    ).toBe("<div>raw <b>html</b></div>")
+  })
+
+  test("keeps an html block's display text when it has one", () => {
+    expect(
+      copyOf(block("html", "<div>raw</div>", [], { text: "  shown text  " })),
+    ).toBe("shown text")
+  })
+
+  test("copies nothing for an html block with no source", () => {
+    expect(copyOf(block("html", " \n ", [], { text: "" }))).toBe("")
+  })
+
+  test("carries a task item's checked state onto its token", () => {
+    const token = answerToken(
+      block("list", "- [x] done\n- [ ] todo", [
+        block("item", "- [x] done", [block("paragraph", "done")], { checked: true }),
+        block("item", "- [ ] todo", [block("paragraph", "todo")], { checked: false }),
+      ]),
+    )
+    expect(token.items?.[0]).toMatchObject({ type: "list_item", checked: true })
+    expect(token.items?.[1]).toMatchObject({ type: "list_item", checked: false })
+  })
+
+  test("omits checked from a plain list item token", () => {
+    const token = answerToken(
+      block("list", "- one", [block("item", "- one", [block("paragraph", "one")])]),
+    )
+    expect(token.items?.[0]).not.toHaveProperty("checked")
+  })
+
+  test("copies task list check marks after the bullet", () => {
+    expect(
+      copyOf(
+        block("list", "- [x] done\n- [ ] todo", [
+          block("item", "- [x] done", [block("paragraph", "done")], { checked: true }),
+          block("item", "- [ ] todo", [block("paragraph", "todo")], { checked: false }),
+        ]),
+      ),
+    ).toBe("- [x] done\n- [ ] todo")
+  })
+
+  test("copies ordered task lists with numbers and check marks", () => {
+    expect(
+      copyOf(
+        block(
+          "list",
+          "3. [x] three\n4. [ ] four",
+          [
+            block("item", "3. [x] three", [block("paragraph", "three")], { checked: true }),
+            block("item", "4. [ ] four", [block("paragraph", "four")], { checked: false }),
+          ],
+          { ordered: true, start: 3 },
+        ),
+      ),
+    ).toBe("3. [x] three\n4. [ ] four")
+  })
+
+  test("keeps nested task items indented under their parent", () => {
+    expect(
+      copyOf(
+        block("list", "- [x] parent\n  - [ ] child", [
+          block(
+            "item",
+            "- [x] parent\n  - [ ] child",
+            [
+              block("paragraph", "parent"),
+              block("list", "  - [ ] child", [
+                block("item", "  - [ ] child", [block("paragraph", "child")], {
+                  checked: false,
+                }),
+              ]),
+            ],
+            { checked: true },
+          ),
+        ]),
+      ),
+    ).toBe("- [x] parent\n  - [ ] child")
   })
 })
 
