@@ -709,7 +709,8 @@ session: `data.session.get(sessionID)?.model` names the model and
 resolves the session's location with `session.get` before it reads the catalogue, and falls back to
 the default catalogue only when that lookup fails, so the header and the hook read the same entry.
 A model the catalogue does not know falls back to the session's compact ref, which has neither, so
-the header reports the unsupported state rather than guessing from the provider id alone.
+the model has no known reasoning control and the header never guesses one from the provider id
+alone.
 
 The setting lives on the server because the terminal half outlives nothing. A window closes, a
 terminal restarts, a reload rebuilds the terminal half with its signals at their defaults, and a
@@ -795,26 +796,25 @@ same reason, because the field is required and cannot be turned off. An option a
 fails the whole request and costs the reader the answer, while an unsupported state costs only the
 wait, so nothing is sent that the protocol schema does not declare.
 
-The header reads `unsupported` whenever the selected model has no known control, whatever the
-setting is, so a reader sees before asking that the answer will still think. A supported model
-reads `as is` when the setting is on and `off` when the catalogue or the table can turn reasoning
-fully off. A reduced model reads `reasoning low`, `reasoning minimal` or `reasoning medium` from
-the level the request carries: the header names the real value because a label that says `off`
-while the answer still thinks has told the reader something false. The setting starts off, so a new install reads `off` or the cheapest
-level the model lists rather than `as is`, and the click is the way to ask for the session's own
-reasoning. The unsupported state reads `reasoning n/a`, which says that the request goes out
-unchanged.
+The header reads `as is` when the setting is on, whatever the model, because `as is` says the
+plugin adds nothing and on a model with no known control the request goes out unchanged either
+way. While the setting is off, a supported model reads `off` when the catalogue or the table can
+turn reasoning fully off. A reduced model reads `reasoning low`, `reasoning minimal` or
+`reasoning medium` from the level the request carries: the header names the real value because a
+label that says `off` while the answer still thinks has told the reader something false. The
+setting starts off, so a new install reads `off` or the cheapest level the model lists rather than
+`as is`, and the click is the way to ask for the session's own reasoning. On a model with no known
+control the header reads `reasoning n/a` while the setting is off, because the header cannot claim
+the request turns reasoning off.
 
 The wording `as is` rather than `default` or `auto` is deliberate. The side request uses the
 session's model ref, variant included, so a session set to `high` sends `high` while the setting
 is on. `as is` says the plugin adds nothing; `default` would name a level the request may not use,
 and `auto` would name a decision the model may not be making.
 
-The header cell is the only toggle, and on an unsupported model that toggle reports why instead of
-changing the setting. A setting changed where it cannot take effect has no visible result, and a
-reader told that reasoning is off while the answer still thinks has been told something false, so
-the unsupported state is the whole answer for that model. The header after a reduced toggle names
-that level too, so the change is described with the value that was sent.
+The header cell is the only toggle, and on a model with no known control the setting stays as it
+is. The header after a reduced toggle names that level too, so the change is described with the
+value that was sent.
 
 The command palette action that toggled reasoning is deliberately removed. A palette action can run
 with no window open and has no session to read a model from, so it could not act on the setting the
