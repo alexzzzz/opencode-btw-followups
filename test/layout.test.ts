@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { listTranscriptRoom, panelHeights } from "../src/layout.ts"
+import { listTranscriptRoom, panelHeights, windowFits } from "../src/layout.ts"
 
 const CHROME = 8
 
@@ -9,6 +9,22 @@ describe("listTranscriptRoom", () => {
     expect(listTranscriptRoom(17, 1)).toBe(8)
     expect(listTranscriptRoom(100, 6)).toBe(60)
     expect(listTranscriptRoom(13, 6)).toBe(0)
+  })
+})
+
+describe("windowFits", () => {
+  test("a terminal below the opening threshold has no room for an open window", () => {
+    for (const rows of [12, 13, 14]) {
+      expect(windowFits(rows, 6)).toBe(false)
+      expect(windowFits(rows, 1)).toBe(false)
+    }
+  })
+
+  test("the minimum terminal height fits and keeps room beside the composer", () => {
+    expect(windowFits(15, 1)).toBe(true)
+    expect(windowFits(15, 6)).toBe(true)
+    expect(windowFits(17, 6)).toBe(true)
+    expect(windowFits(100, 1)).toBe(true)
   })
 })
 

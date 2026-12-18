@@ -42,7 +42,7 @@ import {
   FOOTER_PAD,
   footerHints,
 } from "./footer.ts"
-import { COMPOSER_ROWS, listTranscriptRoom, panelHeights } from "./layout.ts"
+import { COMPOSER_ROWS, listTranscriptRoom, panelHeights, windowFits } from "./layout.ts"
 import { RAIL } from "./rail.ts"
 import { createReading, type ReadingView, type Scrollbox } from "./reading.ts"
 import {
@@ -557,6 +557,7 @@ export function ThreadDialog(props: {
   let scroller: ScrollBoxRenderable | undefined
   let panel: BoxRenderable | undefined
   let held: BoxRenderable | undefined
+  let disposing = false
 
   const reading = createReading(props.state().place, props.state().turns.length)
   const sameView = (before: ReadingView, now: ReadingView) =>
@@ -625,14 +626,36 @@ export function ThreadDialog(props: {
   const [chosen, setChosen] = createSignal(0)
   const [browse, setBrowse] = createSignal<Browse>(NOT_BROWSING)
 
+  const closeList = () => {
+    if (!listed()) return
+    setListed(false)
+    if (!disposing) field?.focus()
+  }
+
+  const toggleList = () => {
+    if (listed()) {
+      closeList()
+      return
+    }
+    setChosen(0)
+    setListed(true)
+  }
+
+  createEffect(() => {
+    if (disposing) return
+    if (!windowFits(props.rows(), composerRows())) props.close()
+  })
+
   onMount(() =>
     queueMicrotask(() => {
+      if (disposing) return
       field?.focus()
       if (props.state().draft) field?.setText(props.state().draft)
     }),
   )
 
   onCleanup(() => {
+    disposing = true
     const typed = draftOnClose(props.state().asked, browse(), field?.plainText ?? "")
     const scrolled = box()
     props.remember(
@@ -767,8 +790,7 @@ export function ThreadDialog(props: {
       setListed(true)
       return
     }
-    setListed(false)
-    field?.focus()
+    closeList()
   }
 
   const walk = (direction: -1 | 1) => {
@@ -802,7 +824,7 @@ export function ThreadDialog(props: {
     if (selecting() || !props.state().failure?.question || !retryQuestion(mode())) return
     clearing.disarm()
     setBrowse(NOT_BROWSING)
-    setListed(false)
+    closeList()
     scrollToEnd()
     props.retry()
   }
@@ -851,7 +873,7 @@ export function ThreadDialog(props: {
     },
     close_list: (_binding, _input, event) => {
       event?.preventDefault()
-      setListed(false)
+      closeList()
     },
     queue: () => {},
   }
@@ -869,7 +891,7 @@ export function ThreadDialog(props: {
   const askQuick = (question: string) => {
     if (selecting()) return
     clearing.disarm()
-    setListed(false)
+    closeList()
     scrollToEnd()
     props.ask(question)
   }
@@ -937,10 +959,7 @@ export function ThreadDialog(props: {
       <WindowHeader
         theme={theme}
         row={header}
-        onToggle={() => {
-          setChosen(0)
-          setListed(!listed())
-        }}
+        onToggle={toggleList}
         onReasoning={props.onReasoning}
         onClose={props.close}
       />
@@ -1061,12 +1080,12 @@ export function ThreadDialog(props: {
           setTyped((field?.plainText.length ?? 0) > 0)
           if ((field?.plainText.length ?? 0) === 0) return
           clearing.disarm()
-          setListed(false)
+          closeList()
         }}
         onSubmit={(question) => {
           clearing.disarm()
           setBrowse(NOT_BROWSING)
-          setListed(false)
+          closeList()
           scrollToEnd()
           props.ask(question)
         }}

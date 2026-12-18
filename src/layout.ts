@@ -18,6 +18,9 @@ export const listTranscriptRoom = (terminalRows: number, composerRows: number) =
   return Math.max(0, Math.min(share, leftOver))
 }
 
+export const windowFits = (terminalRows: number, composerRows: number) =>
+  transcriptRows(terminalRows) > 0 && listTranscriptRoom(terminalRows, composerRows) > 0
+
 const listTranscriptRows = (terminalRows: number, composerRows: number, needed: number) =>
   Math.max(
     transcriptRows(terminalRows),
