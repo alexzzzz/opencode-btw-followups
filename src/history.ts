@@ -3,6 +3,7 @@ export const HISTORY_LIMIT = 200
 export type Browse = {
   readonly index: number | null
   readonly draft: string
+  readonly recalledText: string
 }
 
 export type Recall = {
@@ -11,7 +12,7 @@ export type Recall = {
   readonly cursor: number
 }
 
-export const NOT_BROWSING: Browse = Object.freeze({ index: null, draft: "" })
+export const NOT_BROWSING: Browse = Object.freeze({ index: null, draft: "", recalledText: "" })
 
 export const remembered = (items: readonly string[], question: string): readonly string[] => {
   const asked = question.trim()
@@ -20,9 +21,9 @@ export const remembered = (items: readonly string[], question: string): readonly
   return [...items, asked].slice(-HISTORY_LIMIT)
 }
 
-export const draftOnClose = (items: readonly string[], browse: Browse, text: string): string => {
+export const draftOnClose = (browse: Browse, text: string): string => {
   if (browse.index === null) return text
-  return items[browse.index] === text ? browse.draft : text
+  return browse.recalledText === text ? browse.draft : text
 }
 
 export const recalled = (
@@ -38,16 +39,22 @@ export const recalled = (
   if (browse.index === null) {
     if (direction === 1) return undefined
     const index = items.length - 1
-    return { browse: { index, draft: text }, text: items[index]!, cursor: 0 }
+    const question = items[index]!
+    return { browse: { index, draft: text, recalledText: question }, text: question, cursor: 0 }
   }
   const index = browse.index + direction
   if (index < 0) return undefined
   if (index >= items.length) {
-    return { browse: { index: null, draft: browse.draft }, text: browse.draft, cursor: browse.draft.length }
+    return {
+      browse: { index: null, draft: browse.draft, recalledText: "" },
+      text: browse.draft,
+      cursor: browse.draft.length,
+    }
   }
+  const question = items[index]!
   return {
-    browse: { index, draft: browse.draft },
-    text: items[index]!,
-    cursor: direction === -1 ? 0 : items[index]!.length,
+    browse: { index, draft: browse.draft, recalledText: question },
+    text: question,
+    cursor: direction === -1 ? 0 : question.length,
   }
 }

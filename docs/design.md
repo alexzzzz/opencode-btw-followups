@@ -147,12 +147,16 @@ The list belongs to the session's side thread and sits in `SideState.asked` besi
 because it is a fact about what that session asked. A question is stored trimmed, because the
 composer already trims it before asking. A clear keeps the list: `Delete` drops the turns the
 thread would resend, and what the reader typed is not one of them. The walk itself lives in the
-window, an index and the saved draft, because a position means nothing once the window is down,
-and the draft is what the window writes back to `SideState.draft`. What the window writes back is
-the field it can see, not the saved draft, whenever the two disagree: an edited recalled question
-is work the reader typed, and only a recalled question left exactly as it was recalled is still
-not a draft. A field cleared after a recall is written back empty, because the reader who erased
-the question meant the erasure.
+window as an index, the saved draft and `recalledText`, the text of the question actually
+recalled, because a position means nothing once the window is down, and the draft is what the
+window writes back to `SideState.draft`. What the window writes back is the field it can see, not the saved draft,
+whenever the two disagree: an edited recalled question is work the reader typed, and only a
+recalled question left exactly as it was recalled is still not a draft. The comparison is
+against the recalled text saved when the walk entered that question, not against the item
+sitting at the current index: a full history trimmed by a new question or a quick prompt shifts
+every index, and an untouched recalled question would otherwise look edited and overwrite the
+draft. A field cleared after a recall is written back empty, because the reader who erased the
+question meant the erasure.
 
 `Down` is cursor movement and nothing else. A press at the end of the last line with nothing left to
 recall leaves the cursor where it is, and the quick prompt list is opened by `Ctrl+Up` inside the
@@ -309,10 +313,12 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   way out every list in the host answers. Every close path — Esc, choosing a prompt by click or
   Enter, the header marker closing the list, and `Ctrl+Up` or `Ctrl+Down` — runs through the one
   `closeList` routine in `src/window.tsx`, which drops the list and returns focus to the composer
-  unless the whole window is being disposed. Typing in the composer closes the list through the
-  same routine. Asking a prompt through the list still leaves the composer's text untouched,
-  disarms an armed clear warning and scrolls the transcript to the end, and returns focus to the
-  composer. The pick is the row in the base colour with an accent number, the
+  unless the whole window is being disposed. Any content change in the composer closes the list
+  through the same routine, including deleting the last character so the field becomes empty: the
+  first edit says the reader is writing their own question, and an empty field after a backspace
+  is an edit as much as a filled one. Asking a prompt through the list still leaves the composer's
+  text untouched, disarms an armed clear warning and scrolls the transcript to the end, and
+  returns focus to the composer. The pick is the row in the base colour with an accent number, the
   rest stay muted and faint, and a hover puts the pick under the pointer, so the row a click would
   ask is the row Enter would ask. The bindings sit in the modal layer beside the scroll keys and
   are enabled only while the list is open, so Enter still asks a typed question and the arrows
@@ -571,6 +577,16 @@ do not fit wait below under the footer's `↓ n below`.
 - A turn of the wheel or a scroll key lets go of the hold for that answer, so a reader who starts
   scrolling during the second and a half of the reveal is not pulled back on the next tick. The
   next answer starts with a fresh hold.
+- Reaching the bottom by any path clears the new-answer notice and advances what has been seen,
+  so the notice describes only content still below the fold. The frame pass reconciles the
+  at-end state as well as `onScroll`, because the viewport can arrive at the end without a
+  scroll callback that sees the final position.
+- The wheel handler defers its read to a microtask because OpenTUI's `onMouseScroll` fires
+  before the scrollbox applies the wheel movement; reading `scrollTop` in the handler sees the
+  pre-scroll position and misses the bottom. The microtask reads the post-scroll position and
+  updates the notice and the above/below counts from it. Keyboard scrolling and clicking the
+  new-answer label move the viewport synchronously and call the reading seam directly after the
+  move.
 - Asking from the window brings the transcript to the end, because after a held answer the reader
   sits at that answer's question: the question just asked would otherwise be written below the
   fold, and the answer to it would follow it out of sight.
@@ -907,10 +923,27 @@ before a flip and sent after it goes out with the new value, and a batch asked t
 out with one value because it is one request. A retry goes through the same call, so it obeys
 the value current when it is retried. A request already in flight keeps the value it was sent
 with, because the server read the stored setting when the request arrived and applied the option
-to that request alone. The adapter passes the send-time value into `generate`, and the terminal
-awaits the write of exactly that value before it calls `session.generate`, skipping the write when
-the last completed one already carried it, so a click followed in the same tick by a send cannot
-let the server read the previous value.
+to that request alone.
+
+The terminal side owns the loading, writing and rollback order in one pure controller,
+`src/reasoning-settings.ts`, with RPC read and write injected as adapters and
+`test/reasoning-settings.test.ts` holding the rules. The controller loads the stored setting
+once, reports changes through the header signal, toggles optimistically and serializes writes,
+and prepares each generation. Each toggle carries the next sequence number, and only a write
+that still carries the latest number changes the header; a superseded write updates the
+confirmed value alone. No clock is needed, because writes run in order and the sequence number
+alone decides which toggle is still the reader's latest. Preparing a generation waits for the
+initial load to finish before writing or reporting the effective value, and waits for any
+pending write to settle before `session.generate` is called, so the server's stored setting is
+the value the request was prepared with. A question asked immediately after startup therefore
+waits for the stored setting instead of a default off, and a click followed in the same tick by
+a send finishes its write before the request goes out. The default off is never persisted over
+an unknown stored setting without a reader toggle, so a fast question cannot rewrite a stored
+"reasoning as is". A toggle made before the load completes marks the setting as user-chosen, so
+the late load response cannot overwrite the header or the value. Writes run in the order the
+toggles were made so the last toggle wins, and a rejected write rolls the header back to the
+last confirmed setting and leaves the write chain usable for the next toggle. The server hook,
+storage key and RPC contract stay unchanged.
 
 `src/reasoning.ts` carries no comment. Each row's reason is above, beside the protocol schema
 that declares the option, and a comment in the module would be a second copy of that fact.
@@ -1024,8 +1057,8 @@ that it still loads.
 The pure modules are covered by tests, and they are the primary seam: the prompt the thread
 travels in, Unicode playback and cleanup, the answer-copy guard, quick-list geometry and scrolling,
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
-session, the clear-confirmation state machine, the reasoning resolution and model naming, and the
-footer's fitting arithmetic. `test/index.test.ts`
+session, the clear-confirmation state machine, the reasoning resolution, the reasoning settings
+controller and model naming, and the footer's fitting arithmetic. `test/index.test.ts`
 drives the server entrypoint with a fake host and holds the reduced server handoff, including a
 catalogue that exists only at the session's location, a rejected location catalogue falling back
 to the default one, and a present location catalogue that lacks the model not falling back.

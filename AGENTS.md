@@ -37,6 +37,7 @@ copy is behind. A change the copy does not hold is a change the window never sho
   resolver for both entrypoints.
 - `src/prompt.ts`, `src/layout.ts`, `src/quick.ts`, `src/state.ts`, `src/footer.ts`,
   `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`,
+  `src/reasoning-settings.ts` (the terminal-side reasoning setting controller),
   `src/confirm.ts` (the clear-confirmation state machine) and `src/pointer.ts` are pure, and
   `test/` covers them.
 - `README.md` is what a user reads.

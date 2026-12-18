@@ -12,6 +12,7 @@ import {
   type ReasoningModel,
   type ReasoningState,
 } from "./reasoning.ts"
+import { createReasoningSettings } from "./reasoning-settings.ts"
 import { sessionModel } from "./session-model.ts"
 import contract, { enabledOf } from "./contract.ts"
 import { Badge, ThreadDialog } from "./window.tsx"
@@ -32,9 +33,11 @@ export default {
     const [reasoningOn, setReasoningOn] = createSignal(false)
     const syntax = createSyntaxStyle(context.theme, (context.renderer as any).nativeScene)
     const reasoningRpc = context.client.rpc(contract)
-    let storedReasoning: boolean | undefined
-    let reasoningWrite: { readonly enabled: boolean; readonly done: Promise<unknown> } | undefined
-    let flipToken = 0
+    const reasoningSettings = createReasoningSettings({
+      read: async () => enabledOf(await reasoningRpc.get({})),
+      write: async (enabled) => enabledOf(await reasoningRpc.set({ enabled })),
+      onChange: setReasoningOn,
+    })
 
     const view = (sessionID: string) => stateOf(sides(), sessionID)
 
@@ -47,34 +50,6 @@ export default {
     const followRows = () => setRows(context.renderer.terminalHeight)
     resizeEvents.on("resize", followRows)
 
-    const writeReasoning = (enabled: boolean) => {
-      if (storedReasoning === enabled && reasoningWrite === undefined) return Promise.resolve()
-      if (reasoningWrite?.enabled === enabled) return reasoningWrite.done
-      const entry = { enabled, done: reasoningRpc.set({ enabled }) }
-      reasoningWrite = entry
-      void entry.done.then(
-        (answer) => {
-          if (reasoningWrite !== entry) return
-          storedReasoning = enabledOf(answer) ?? entry.enabled
-          reasoningWrite = undefined
-        },
-        () => {
-          if (reasoningWrite === entry) reasoningWrite = undefined
-        },
-      )
-      return entry.done
-    }
-
-    void reasoningRpc
-      .get({})
-      .then((answer) => {
-        const stored = enabledOf(answer)
-        if (stored === undefined || flipToken > 0) return
-        storedReasoning = stored
-        setReasoningOn(stored)
-      })
-      .catch(() => {})
-
     const reasoningModel = (): ReasoningModel | undefined => {
       const sessionID = windowSession()
       return sessionID ? sessionModel(context.data, sessionID) : undefined
@@ -86,18 +61,7 @@ export default {
     const flipReasoning = () => {
       const model = reasoningModel()
       if (!reasoningCanToggle(model)) return
-      const enabled = !reasoningOn()
-      const token = ++flipToken
-      setReasoningOn(enabled)
-      void writeReasoning(enabled)
-        .then((answer) => {
-          if (token !== flipToken) return
-          setReasoningOn(enabledOf(answer) ?? enabled)
-        })
-        .catch(() => {
-          if (token !== flipToken) return
-          setReasoningOn(!enabled)
-        })
+      void reasoningSettings.toggle()
     }
 
     let lowering = false
@@ -131,8 +95,8 @@ export default {
     }
 
     const thread: SessionThread = createSessionThread({
-      async generate(sessionID, prompt, signal, reasoning) {
-        await writeReasoning(reasoning).catch(() => {})
+      async generate(sessionID, prompt, signal) {
+        await reasoningSettings.prepare()
         return context.client.session.generate({ sessionID, prompt }, { signal })
       },
       reasoning: () => reasoningOn(),
