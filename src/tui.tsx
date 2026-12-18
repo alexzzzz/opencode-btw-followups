@@ -7,10 +7,9 @@ import { panelHeights } from "./layout.ts"
 import { movedSinceLast, showsBadge, stateOf, type Sides } from "./state.ts"
 import { releasePlayback } from "./playback.ts"
 import {
-  locatedModel,
-  reasoningOptions,
-  reasoningStateLabel,
-  reasoningSupport,
+  locatedSessionModel,
+  reasoningCanToggle,
+  reasoningStateFor,
   type ReasoningModel,
   type ReasoningState,
 } from "./reasoning.ts"
@@ -79,25 +78,17 @@ export default {
     const reasoningModel = (): ReasoningModel | undefined => {
       const sessionID = windowSession()
       const info = sessionID ? context.data.session.get(sessionID) : undefined
-      const own = info?.model
-      if (!own) return undefined
-      const ref = { providerID: own.providerID, modelID: own.id }
-      const model = locatedModel(ref, info.location, (location) =>
+      return locatedSessionModel(info?.model, info?.location, (location) =>
         context.data.location.model.list(location),
       )
-      return model ?? ref
     }
 
-    const reasoningLabel = (): ReasoningState => {
-      const model = reasoningModel()
-      return reasoningStateLabel(
-        model ? reasoningOptions(model, reasoningOn()) : { state: "unsupported" },
-      )
-    }
+    const reasoningLabel = (): ReasoningState =>
+      reasoningStateFor(reasoningModel(), reasoningOn())
 
     const flipReasoning = () => {
       const model = reasoningModel()
-      if (!model || reasoningSupport(model) === "unsupported") return
+      if (!reasoningCanToggle(model)) return
       const enabled = !reasoningOn()
       const token = ++flipToken
       setReasoningOn(enabled)
