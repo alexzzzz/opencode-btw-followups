@@ -485,7 +485,8 @@ The evidence was taken with the same renderer, a 60-cell terminal and the same m
 
 The guard, played memory, text boundaries and step arithmetic live in `src/playback.ts`, behind
 `createAnswerPlayback` and its `AnswerPlayback` interface. The dialog passes a session id and a
-timer and consumes `text` and `revealing`. `test/playback.test.ts` holds the rules and the shipped
+timer and consumes `text` and `revealing`; while `revealing` is true it hands the newest turn's
+identity to the reading state machine. `test/playback.test.ts` holds the rules and the shipped
 regressions.
 
 `session.generate` returns the finished text in one response, so the newest answer is written out
@@ -547,7 +548,9 @@ The benchmark records work and elapsed time. It is not a timing threshold in the
 
 The machine below — the hold, the sticky-scroll switching, the manual-scroll release, the notice
 and the reading position restored on reopen — lives in `src/reading.ts`. The dialog builds a plain
-numeric scrollbox adapter and consumes its `view`. `test/reading.test.ts` holds the rules.
+numeric scrollbox adapter and consumes its `view`. The frame callback receives the identity of the
+answer currently being revealed, and nothing while no answer is being revealed, so the hold can
+follow one answer to the next. `test/reading.test.ts` holds the rules.
 
 The transcript follows the bottom, which is what a reader wants while a short answer is written
 out: the newest rows stay in view. A long answer is the case that breaks it, because the
@@ -571,12 +574,17 @@ do not fit wait below under the footer's `↓ n below`.
 - The hold runs on the renderer's `frame` event, which is emitted after the root's layout pass
   (`CliRenderer.loop`), because the reveal's own effect runs before layout and would read the
   content height and the box's `screenY` one tick behind.
+- The hold belongs to a specific answer identity. A change from one answer identity to another, or
+  from no answer to an answer, starts a fresh hold for the newest question and clears the
+  manual-scroll release for that answer; the last observed identity becomes empty when nothing is
+  being revealed. A second answer whose reveal starts while the first is still playing therefore
+  gets its own hold, and a hand scroll during the previous reveal does not disable the next one.
 - The hold belongs to a reader who was at the bottom when the answer started. A reader parked
   above is reading an older answer and is told what arrived below instead, so a window that
   moved for them would fight the transcript they chose to read.
 - A turn of the wheel or a scroll key lets go of the hold for that answer, so a reader who starts
   scrolling during the second and a half of the reveal is not pulled back on the next tick. The
-  next answer starts with a fresh hold.
+  next answer has a different identity and starts with a fresh hold.
 - Reaching the bottom by any path clears the new-answer notice and advances what has been seen,
   so the notice describes only content still below the fold. The frame pass reconciles the
   at-end state as well as `onScroll`, because the viewport can arrive at the end without a
@@ -589,7 +597,15 @@ do not fit wait below under the footer's `↓ n below`.
   move.
 - Asking from the window brings the transcript to the end, because after a held answer the reader
   sits at that answer's question: the question just asked would otherwise be written below the
-  fold, and the answer to it would follow it out of sight.
+  fold, and the answer to it would follow it out of sight. The scroll-to-end counts as a hand
+  scroll for the old answer; the next answer's different identity clears that release and starts
+  the normal hold.
+- Zero turns on open means no turns yet, not a cleared thread. An empty transcript clears the
+  saved reading place, the seen count and the new-answer notice only when it follows a transcript
+  that had turns, or through the explicit clear action; the clear action resets the saved place
+  before the turns disappear. Opening a window with a failed first question or a pending queue and
+  no completed turns therefore keeps the saved place, and restoration waits until the transcript
+  is at least as tall as it was when the place was saved, just as it does for a thread with turns.
 
 ## The footer row
 
@@ -1089,6 +1105,11 @@ badge and `Ctrl+Up` once the terminal grows back, and that focus returns to the 
 and typing closing the list. It also covers the five window-side clear-warning disarm triggers:
 typing in the composer, picking a quick prompt, submitting a question, retrying a failed question,
 and closing the window.
+
+The reading pass also covers two answers revealing back to back where the second starts while
+the first is still playing and gets a fresh hold after a hand scroll or a question asked from the
+window, and closing and reopening a zero-turn failed thread restores the saved reading place once
+the transcript is tall enough.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
 a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the

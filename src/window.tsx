@@ -681,7 +681,9 @@ export function ThreadDialog(props: {
   const hold = () => {
     const scrolled = box()
     if (!scrolled) return
-    reading.onFrame(scrolled, props.state().turns.length, playback.revealing(), held !== undefined)
+    const newest = playableTurns().at(-1)
+    const playing = playback.revealing() ? newest : undefined
+    reading.onFrame(scrolled, props.state().turns.length, playing, held !== undefined)
     sync()
   }
 
@@ -724,7 +726,7 @@ export function ThreadDialog(props: {
     clear: () => {
       playback.stop()
       held = undefined
-      reading.onAnswer(0, box())
+      reading.clear()
       props.clear()
       sync()
     },

@@ -18,11 +18,14 @@ export type ReadingView = {
   readonly place: Reading | undefined
 }
 
+export type AnswerIdentity = object | string | number
+
 export const createReading = (place: Reading | undefined, turns: number) => {
   let saved = place
   let seen = turns
+  let transcriptTurns = turns
   let holding = false
-  let wasPlaying = false
+  let lastAnswer: AnswerIdentity | undefined = undefined
   let scrolledByHand = false
   let above = 0
   let below = 0
@@ -33,6 +36,12 @@ export const createReading = (place: Reading | undefined, turns: number) => {
   const readToEnd = (count: number) => {
     seen = count
     newAnswers = 0
+  }
+
+  const resetTranscript = () => {
+    seen = 0
+    newAnswers = 0
+    saved = undefined
   }
 
   const measure = (box: Scrollbox) => {
@@ -56,15 +65,20 @@ export const createReading = (place: Reading | undefined, turns: number) => {
     entered(box: Scrollbox | undefined) {
       if (box) measure(box)
     },
-    onFrame(box: Scrollbox | undefined, count: number, playing: boolean, held: boolean) {
+    onFrame(
+      box: Scrollbox | undefined,
+      count: number,
+      playing: AnswerIdentity | undefined,
+      held: boolean,
+    ) {
       if (!box) return
       measure(box)
-      if (playing && !wasPlaying) {
+      if (playing !== undefined && playing !== lastAnswer) {
         holding = atEnd(box) && held
         scrolledByHand = false
       }
-      wasPlaying = playing
-      if (playing && holding && !scrolledByHand && held) {
+      lastAnswer = playing
+      if (playing !== undefined && holding && !scrolledByHand && held) {
         if (box.stickyScroll) box.stickyScroll = false
         const start = Math.round(box.scrollTop + box.screenY - box.viewport.screenY)
         const most = Math.max(0, box.scrollHeight - box.height)
@@ -83,17 +97,21 @@ export const createReading = (place: Reading | undefined, turns: number) => {
     },
     onAnswer(count: number, box: Scrollbox | undefined) {
       if (count === 0) {
-        seen = 0
-        newAnswers = 0
-        saved = undefined
+        if (transcriptTurns > 0) resetTranscript()
+        transcriptTurns = 0
         return
       }
+      transcriptTurns = count
       if (!box || atEnd(box)) {
         readToEnd(count)
         return
       }
       const missed = count - seen
       if (missed > 0) newAnswers = missed
+    },
+    clear() {
+      resetTranscript()
+      transcriptTurns = 0
     },
     view(): ReadingView {
       return { above, below, newAnswers, hold: holding, place: saved }

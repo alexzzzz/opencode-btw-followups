@@ -33,13 +33,13 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, 1, true, true)
+    reading.onFrame(box, 1, "answer", true)
     expect(scrolled).toEqual([90])
     expect(box.stickyScroll).toBe(false)
     expect(reading.view().hold).toBe(true)
 
     box.scrollHeight = 140
-    reading.onFrame(box, 1, true, true)
+    reading.onFrame(box, 1, "answer", true)
     expect(scrolled).toEqual([90, 130])
   })
 
@@ -47,7 +47,7 @@ describe("holding the newest question", () => {
     const { box, scrolled } = probe({ scrollTop: 0 })
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, 1, true, true)
+    reading.onFrame(box, 1, "answer", true)
     expect(scrolled).toEqual([])
     expect(box.stickyScroll).toBe(true)
     expect(reading.view().hold).toBe(false)
@@ -57,7 +57,7 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, 1, true, false)
+    reading.onFrame(box, 1, "answer", false)
     expect(scrolled).toEqual([])
     expect(box.stickyScroll).toBe(true)
   })
@@ -66,14 +66,55 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, 1, true, true)
+    reading.onFrame(box, 1, "answer", true)
     expect(scrolled).toEqual([90])
 
     reading.onScroll(box, 1)
     box.scrollHeight = 140
-    reading.onFrame(box, 1, true, true)
+    reading.onFrame(box, 1, "answer", true)
     expect(scrolled).toEqual([90])
     expect(box.stickyScroll).toBe(true)
+  })
+
+  test("a new answer gets a fresh hold after a hand scroll during the previous reveal", () => {
+    const { box, scrolled } = atBottom()
+    const reading = createReading(undefined, 2)
+    reading.entered(box)
+    reading.onFrame(box, 1, "first", true)
+    expect(scrolled).toEqual([90])
+    expect(reading.view().hold).toBe(true)
+
+    reading.onScroll(box, 1)
+    box.scrollHeight = 140
+    box.scrollTop = 130
+    reading.onFrame(box, 1, "first", true)
+    expect(scrolled).toEqual([90])
+    expect(box.stickyScroll).toBe(true)
+
+    box.scrollHeight = 170
+    box.scrollTop = 160
+    reading.onFrame(box, 2, "second", true)
+    expect(scrolled).toEqual([90, 160])
+    expect(box.stickyScroll).toBe(false)
+    expect(reading.view().hold).toBe(true)
+  })
+
+  test("asking from a parked reader brings the transcript to the end and holds the next answer", () => {
+    const { box, scrolled } = probe({ scrollTop: 0 })
+    const reading = createReading(undefined, 1)
+    reading.entered(box)
+    reading.onFrame(box, 1, "first", true)
+    expect(scrolled).toEqual([])
+    expect(reading.view().hold).toBe(false)
+
+    box.scrollTo(90)
+    reading.onScroll(box, 1)
+    box.scrollHeight = 140
+    box.scrollTop = 130
+    reading.onFrame(box, 2, "second", true)
+    expect(scrolled).toEqual([90, 130])
+    expect(box.stickyScroll).toBe(false)
+    expect(reading.view().hold).toBe(true)
   })
 
   test("a window opened late over a playing answer keeps the reader's place", () => {
@@ -94,7 +135,7 @@ describe("holding the newest question", () => {
     expect(scrolled).toEqual([90, 30])
     expect(later.view().place).toBeUndefined()
 
-    later.onFrame(box, 4, true, true)
+    later.onFrame(box, 4, "answer", true)
     expect(later.view().hold).toBe(false)
   })
 })
@@ -128,7 +169,7 @@ describe("the below and above notice", () => {
     expect(reading.view().newAnswers).toBe(2)
 
     box.scrollTo(90)
-    reading.onFrame(box, 3, false, false)
+    reading.onFrame(box, 3, undefined, false)
     expect(reading.view().newAnswers).toBe(0)
     expect(reading.view().below).toBe(0)
 
@@ -143,7 +184,7 @@ describe("the below and above notice", () => {
     reading.entered(box)
     reading.onAnswer(3, box)
 
-    reading.onFrame(box, 3, false, false)
+    reading.onFrame(box, 3, undefined, false)
     expect(reading.view().newAnswers).toBe(2)
   })
 
@@ -159,6 +200,16 @@ describe("the below and above notice", () => {
     const { box } = probe({ scrollTop: 0 })
     const reading = createReading({ top: 4, height: 10, scrollHeight: 100 }, 3)
     reading.onAnswer(0, box)
+    expect(reading.view().newAnswers).toBe(0)
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("an explicit clear drops the notice and the saved place", () => {
+    const { box } = probe({ scrollTop: 0 })
+    const reading = createReading({ top: 4, height: 10, scrollHeight: 100 }, 1)
+    reading.onAnswer(3, box)
+    expect(reading.view().newAnswers).toBe(2)
+    reading.clear()
     expect(reading.view().newAnswers).toBe(0)
     expect(reading.view().place).toBeUndefined()
   })
@@ -188,5 +239,29 @@ describe("restoring the reading position", () => {
     const reading = createReading({ top: 90, height: 10, scrollHeight: 100 }, 1)
     reading.entered(box)
     expect(scrolled).toEqual([100])
+  })
+
+  test("a zero-turn transcript keeps the saved place when the window opens", () => {
+    const { box, scrolled } = probe()
+    const reading = createReading(saved, 0)
+    reading.onAnswer(0, box)
+    expect(reading.view().place).toEqual(saved)
+    reading.entered(box)
+    expect(scrolled).toEqual([20])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a zero-turn transcript shorter than the saved place restores it on a later frame", () => {
+    const { box, scrolled } = probe({ scrollHeight: 80 })
+    const reading = createReading(saved, 0)
+    reading.onAnswer(0, box)
+    reading.entered(box)
+    expect(scrolled).toEqual([])
+    expect(reading.view().place).toEqual(saved)
+
+    box.scrollHeight = 100
+    reading.onFrame(box, 0, undefined, false)
+    expect(scrolled).toEqual([20])
+    expect(reading.view().place).toBeUndefined()
   })
 })
