@@ -12,6 +12,11 @@ export type FooterRow = {
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
 
+const NARROW_NOTICE_WIDTH = 20 - 2 * FOOTER_PAD - FOOTER_GAP
+
+const noticeWithin = (label: string, shorter: string) =>
+  label.length <= NARROW_NOTICE_WIDTH ? label : shorter
+
 export const countLabel = (answered: number, queued: number) => {
   if (answered === 0) return queued === 0 ? "" : `${queued} waiting`
   return queued === 0 ? `${answered} answered` : `${answered} answered, ${queued} waiting`
@@ -21,10 +26,12 @@ export const copyLabel = (answered: number) => (answered === 0 ? "nothing to cop
 
 export const belowLabel = (newAnswers: number, rowsBelow: number, compact = false) => {
   if (newAnswers > 0) {
-    if (compact) return `↓ ${newAnswers} new`
+    if (compact) return noticeWithin(`↓ ${newAnswers} new`, `↓ ${newAnswers}`)
     return `↓ ${newAnswers} new ${plural(newAnswers, "answer", "answers")}, click to read`
   }
-  return rowsBelow > 0 ? `↓ ${rowsBelow} below` : ""
+  if (rowsBelow <= 0) return ""
+  const notice = `↓ ${rowsBelow} below`
+  return compact ? noticeWithin(notice, `↓ ${rowsBelow}`) : notice
 }
 
 export const clearLabel = (answered: number, panelWidth: number) => {
@@ -38,15 +45,17 @@ export const clearLabel = (answered: number, panelWidth: number) => {
 const hintWidth = (tier: readonly Hint[]) =>
   tier.reduce((width, [key, rest]) => width + key.length + rest.length, 0)
 
-const rowWidth = (copy: string, right: string, tier: readonly Hint[]) => {
-  const parts = (copy ? 1 : 0) + (right ? 1 : 0) + (tier.length ? 1 : 0)
-  return 2 * FOOTER_PAD + copy.length + right.length + hintWidth(tier) + FOOTER_GAP * parts
-}
+const labelsWidth = (copy: string, right: string) =>
+  2 * FOOTER_PAD + copy.length + right.length + FOOTER_GAP * ((copy ? 1 : 0) + (right ? 1 : 0))
 
-const hintRoom = (panelWidth: number, copy: string, right: string) => {
-  const parts = (copy ? 1 : 0) + (right ? 1 : 0)
-  return panelWidth - (2 * FOOTER_PAD + copy.length + right.length + FOOTER_GAP * (parts + 1))
-}
+const rowWidth = (copy: string, right: string, tier: readonly Hint[]) =>
+  labelsWidth(copy, right) + (tier.length ? FOOTER_GAP + hintWidth(tier) : 0)
+
+const hintRoom = (panelWidth: number, copy: string, right: string) =>
+  panelWidth - labelsWidth(copy, right) - FOOTER_GAP
+
+const rowFits = (panelWidth: number, copy: string, right: string, tier: readonly Hint[]) =>
+  rowWidth(copy, right, tier) <= panelWidth
 
 export const footerRow = (
   mode: InteractionMode,
@@ -56,8 +65,10 @@ export const footerRow = (
   compactRight: string = right,
 ): FooterRow => {
   const tier = hints(mode, Math.max(0, hintRoom(panelWidth, copy, right)))
-  if (rowWidth(copy, right, tier) <= panelWidth) return { copy, hints: tier, right }
-  const compacted = { copy, hints: [] as readonly Hint[], right: compactRight }
-  if (rowWidth(copy, compactRight, []) <= panelWidth) return compacted
-  return { copy: "", hints: [], right: compactRight }
+  if (rowFits(panelWidth, copy, right, tier)) return { copy, hints: tier, right }
+  const compacted: FooterRow = { copy, hints: [], right: compactRight }
+  if (rowFits(panelWidth, compacted.copy, compacted.right, compacted.hints)) return compacted
+  const notice: FooterRow = { copy: "", hints: [], right: compactRight }
+  if (rowFits(panelWidth, notice.copy, notice.right, notice.hints)) return notice
+  return { copy: "", hints: [], right: "" }
 }

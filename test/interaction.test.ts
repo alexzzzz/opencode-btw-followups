@@ -470,6 +470,41 @@ describe("the footer labels", () => {
     expect(belowLabel(0, 0, true)).toBe("")
   })
 
+  test("a large count keeps a compact notice that fits a twenty-cell row", () => {
+    expect(belowLabel(0, 99999, true)).toBe("↓ 99999 below")
+    expect(belowLabel(0, 100000, true)).toBe("↓ 100000")
+    expect(belowLabel(100000, 0, true)).toBe("↓ 100000 new")
+    expect(belowLabel(1000000, 0, true)).toBe("↓ 1000000 new")
+    expect(belowLabel(10000000, 0, true)).toBe("↓ 10000000")
+    for (const right of [
+      belowLabel(0, 100000),
+      belowLabel(0, 1000000),
+      belowLabel(100000, 0),
+      belowLabel(10000000, 0),
+    ]) {
+      const count = Number(right.match(/\d+/)?.[0])
+      const compact = right.includes("new")
+        ? belowLabel(count, 0, true)
+        : belowLabel(0, count, true)
+      const row = footerRow(IDLE, 20, "copy thread", right, compact)
+      expect(row.right).not.toBe("")
+      expect(row.copy).toBe("")
+      const composed =
+        2 * FOOTER_PAD +
+        row.copy.length +
+        row.right.length +
+        row.hints.reduce((sum, [key, rest]) => sum + key.length + rest.length, 0) +
+        FOOTER_GAP * ((row.copy ? 1 : 0) + (row.right ? 1 : 0) + (row.hints.length ? 1 : 0))
+      expect(composed).toBeLessThanOrEqual(20)
+    }
+  })
+
+  test("a notice too wide even when compact is dropped rather than clipped", () => {
+    const right = belowLabel(0, 1000000000000000)
+    const row = footerRow(IDLE, 20, "copy thread", right, belowLabel(0, 1000000000000000, true))
+    expect(row).toEqual({ copy: "", hints: [], right: "" })
+  })
+
   test("a wide panel names the count and the escape", () => {
     expect(clearLabel(1, PANEL_WIDTH)).toBe("delete again to clear 1 question · esc keeps them")
   })

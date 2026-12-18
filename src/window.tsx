@@ -469,6 +469,7 @@ function Footer(props: {
 }) {
   const muted = () => props.theme.text.muted
   const error = () => props.theme.text.feedback.error.base
+  const row = createMemo(() => props.row())
 
   return (
     <box
@@ -482,14 +483,14 @@ function Footer(props: {
         when={props.armed}
         fallback={
           <>
-            <Show when={props.row().copy}>
+            <Show when={row().copy}>
               <text fg={muted()} onMouseUp={props.onCopy} wrapMode="none">
-                {props.row().copy}
+                {row().copy}
               </text>
             </Show>
-            <Show when={props.row().hints.length > 0}>
+            <Show when={row().hints.length > 0}>
               <box flexDirection="row" flexShrink={1} overflow="hidden">
-                <For each={props.row().hints}>
+                <For each={row().hints}>
                   {(hint) => (
                     <>
                       <text fg={props.theme.text.base} wrapMode="none">
@@ -504,13 +505,13 @@ function Footer(props: {
               </box>
             </Show>
             <text fg={muted()} flexGrow={1} />
-            <Show when={props.row().right}>
+            <Show when={row().right}>
               <text
                 fg={props.highlight() ? props.theme.hue.interactive[200] : muted()}
                 wrapMode="none"
                 onMouseUp={props.onRight}
               >
-                {props.row().right}
+                {row().right}
               </text>
             </Show>
           </>
