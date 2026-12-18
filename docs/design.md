@@ -233,6 +233,23 @@ and against `@opentui/core` 0.5.14 and 0.6.6.
 - The host can have the mouse turned off, with `mouse: false` in its config. The badge is
   then drawn and cannot be clicked, and the reader has the command.
 
+## The window on a shorter terminal
+
+The layout arithmetic in `src/layout.ts` owns the pure fit predicate
+`windowFits(terminalRows, composerRows)`. It keeps the 15-row opening threshold, so 12, 13 and 14
+rows report no room for an open window, including with a six-row composer, and it requires
+transcript room beside the current composer because the panel's chrome, composer and at least one
+transcript row have to sit inside the terminal. Fifteen rows fit with a one-row composer, and the
+six-row composer at that minimum still leaves one transcript row. `test/layout.test.ts` holds the
+below-minimum and boundary cases beside the panel-height tests.
+
+An open window checks the predicate whenever the terminal rows or its composer height change.
+When it reports no room, the dialog closes through the same `props.close` path as the close
+button and `Ctrl+Down`, so the existing cleanup writes the draft and reading place and the
+thread, failure, pending queue and in-flight request stay in their session. The opening threshold
+itself stays unchanged, and a window closed by a short terminal reopens from the badge,
+`Ctrl+Up`, `/btw` or an answer raise once the terminal fits again.
+
 ## The quick prompts
 
 The quick prompts are the prepared questions the window offers, so that a reader who wants to
@@ -286,8 +303,13 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   prompt to the first, Up moves it back and wraps from the first to the last, Enter asks the picked
   prompt, and Esc closes the list and leaves the window standing. Both arrows wrap, because an
   arrow that turns into a way out drops the list under a reader who is walking it, and Esc is the
-  way out every list in the host answers. Closing returns the focus to the composer, so a press
-  that left it comes back to it. The pick is the row in the base colour with an accent number, the
+  way out every list in the host answers. Every close path — Esc, choosing a prompt by click or
+  Enter, the header marker closing the list, and `Ctrl+Up` or `Ctrl+Down` — runs through the one
+  `closeList` routine in `src/window.tsx`, which drops the list and returns focus to the composer
+  unless the whole window is being disposed. Typing in the composer closes the list through the
+  same routine. Asking a prompt through the list still leaves the composer's text untouched,
+  disarms an armed clear warning and scrolls the transcript to the end, and returns focus to the
+  composer. The pick is the row in the base colour with an accent number, the
   rest stay muted and faint, and a hover puts the pick under the pointer, so the row a click would
   ask is the row Enter would ask. The bindings sit in the modal layer beside the scroll keys and
   are enabled only while the list is open, so Enter still asks a typed question and the arrows
@@ -1015,6 +1037,10 @@ clear a thread. The window pass also opens the window from the command, from the
 stays in that session and stays closed when the reader moved away, toggles reasoning in the header,
 and confirms the command palette no longer lists a reasoning action. The manual pass covers a narrow
 terminal, a short terminal with a six-row composer and a configuration with the mouse disabled.
+The short-terminal pass also checks that resizing below fifteen rows closes an open window through
+its normal close path, keeps the draft and thread for reopening from the badge and `Ctrl+Up` once
+the terminal grows back, and that focus returns to the composer after `Esc`, a quick-pick click or
+`Enter`, and the header marker closing the list.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the clear
 warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
