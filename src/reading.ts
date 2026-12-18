@@ -48,11 +48,15 @@ export const createReading = (place: Reading | undefined, turns: number) => {
     below = hidden - top
   }
 
+  const settle = (box: Scrollbox, count: number) => {
+    if (atEnd(box)) readToEnd(count)
+  }
+
   return {
     entered(box: Scrollbox | undefined) {
       if (box) measure(box)
     },
-    onFrame(box: Scrollbox | undefined, playing: boolean, held: boolean) {
+    onFrame(box: Scrollbox | undefined, count: number, playing: boolean, held: boolean) {
       if (!box) return
       measure(box)
       if (playing && !wasPlaying) {
@@ -65,15 +69,17 @@ export const createReading = (place: Reading | undefined, turns: number) => {
         const start = Math.round(box.scrollTop + box.screenY - box.viewport.screenY)
         const most = Math.max(0, box.scrollHeight - box.height)
         box.scrollTo(Math.max(0, Math.min(most, start)))
+        settle(box, count)
         return
       }
       if (!box.stickyScroll) box.stickyScroll = true
+      settle(box, count)
     },
     onScroll(box: Scrollbox | undefined, count: number) {
       if (!box) return
       scrolledByHand = true
       measure(box)
-      if (atEnd(box)) readToEnd(count)
+      settle(box, count)
     },
     onAnswer(count: number, box: Scrollbox | undefined) {
       if (count === 0) {
