@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 function fallbackConfigDir(env) {
+  if (env.OPENCODE_CONFIG_DIR) return resolve(env.OPENCODE_CONFIG_DIR)
   const home = env.HOME || env.USERPROFILE || homedir()
   return resolve(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode")
 }
