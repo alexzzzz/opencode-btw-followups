@@ -9,7 +9,6 @@ export type PlayableTurn = {
 export type AnswerPlayback = {
   readonly text: (index: number) => string
   readonly revealing: () => boolean
-  readonly markPlayed: (turn: PlayableTurn) => void
   readonly stop: () => void
 }
 
@@ -103,9 +102,6 @@ export const createAnswerPlayback = (
       ensure(items)
       const last = items.at(-1)
       return last !== undefined && playing === last && shown < units.length
-    },
-    markPlayed(turn) {
-      played.add(turn)
     },
     stop,
   }

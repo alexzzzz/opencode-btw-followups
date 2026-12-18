@@ -29,7 +29,8 @@ export default Plugin.define({
     })
 
     const generate = await context.session.hook("generate", async (input) => {
-      if (reasoning.enabled) return
+      const enabled = reasoning.enabled
+      if (enabled) return
       const last = [...input.messages].reverse().find((entry) => entry.role === "user")
       if (!last || last.role !== "user") return
       const text = last.content.find((part) => part.type === "text")
@@ -40,12 +41,17 @@ export default Plugin.define({
           (session) => session.location,
           () => undefined,
         )
-      const models = await context.model.list(location ? { location } : undefined)
-      const model = models.data.find(
+      const models = await context.model
+        .list(location ? { location } : undefined)
+        .then(
+          (result) => result,
+          () => undefined,
+        )
+      const model = models?.data.find(
         (entry) => entry.providerID === input.model.providerID && entry.modelID === input.model.id,
       )
       if (!model) return
-      const decision = reasoningOptions(model, reasoning.enabled)
+      const decision = reasoningOptions(model, enabled)
       if (decision.state !== "applied" && decision.state !== "reduced") return
       Object.assign(input.options, decision.options)
     })

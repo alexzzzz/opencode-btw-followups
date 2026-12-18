@@ -8,8 +8,18 @@ function fallbackConfigDir(env) {
   return resolve(env.XDG_CONFIG_HOME || join(home, ".config"), "opencode")
 }
 
+function opencodeOnPath(env) {
+  const result = spawnSync("where", ["opencode"], { encoding: "utf8", env })
+  if (result.error) return undefined
+  if (result.status === 0) return true
+  if (result.status === 1) return false
+  return undefined
+}
+
 export function configDir(env = process.env) {
   const args = ["debug", "paths", "config"]
+  const onPath = process.platform === "win32" ? opencodeOnPath(env) : undefined
+  if (onPath === false) return fallbackConfigDir(env)
   const result =
     process.platform === "win32"
       ? spawnSync(env.ComSpec || "cmd.exe", ["/d", "/v:off", "/s", "/c", '"opencode debug paths config"'], {
@@ -25,8 +35,9 @@ export function configDir(env = process.env) {
   if (result.status !== 0) {
     const detail = result.stderr?.trim()
     if (
-      result.status === 127 ||
-      /['"]opencode['"] is not recognized as an internal or external command/i.test(detail ?? "")
+      onPath === undefined &&
+      (result.status === 127 ||
+        /['"]opencode['"] is not recognized as an internal or external command/i.test(detail ?? ""))
     ) {
       return fallbackConfigDir(env)
     }

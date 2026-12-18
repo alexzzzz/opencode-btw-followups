@@ -821,6 +821,7 @@ export function ThreadDialog(props: {
   }
 
   const retryFailed = () => {
+    if ((field?.plainText.length ?? 0) > 0) return
     if (selecting() || !props.state().failure?.question || !retryQuestion(mode())) return
     clearing.disarm()
     setBrowse(NOT_BROWSING)
@@ -843,6 +844,7 @@ export function ThreadDialog(props: {
       clearing.press()
     },
     retry: (_binding, _input, event) => {
+      if ((field?.plainText.length ?? 0) > 0) return false
       event?.preventDefault()
       retryFailed()
     },
@@ -1080,6 +1082,7 @@ export function ThreadDialog(props: {
           setComposerRows(element.height)
         }}
         onTyped={() => {
+          setTyped((field?.plainText.length ?? 0) > 0)
           if ((field?.plainText.length ?? 0) === 0) return
           clearing.disarm()
           setListed(false)

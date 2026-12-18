@@ -741,6 +741,10 @@ window already relies on, so no protocol field and no hidden token is needed. Th
 byte for byte what the model saw before the toggle, and a transient generation call from another
 plugin, which carries no marker, is left alone. The hook returns at once while the setting is
 on, so a reader who turned reduction off sends exactly the request the plugin sent before.
+The hook reads the setting once when it starts, so a toggle during an in-flight session or
+catalogue lookup does not change the value a request was prepared with. Reading the model
+catalogue is best effort: a failed lookup leaves the host's options untouched and the side
+question still goes out.
 
 The model's own catalogue entry decides first. A model the host lists carries variants, and a
 variant whose settings turn reasoning off is the host's own statement of how to do it for that
@@ -993,17 +997,3 @@ The failure pass covers `Delete` held off during an answer and over the quick li
 warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
 the preserved error after opening and closing the window again, and the stored failure and badge
 for a failure in another session.
-
-## The picture in the README
-
-`docs/btw-window.png` is a render of the dialog, not a drawing of it. The dialog is
-mounted for real inside the host's own dialog frame, with the host's theme and the host's
-markdown renderer, and the frame is captured from the terminal buffer. The picture is drawn
-from the captured spans, so it carries the colors a reader sees.
-
-Two things have to be right for that render, and both were found the hard way. The dialog
-needs the client build of `solid-js`, which is the one the host serves. The server build
-returns an empty string from `Show`, and the reconciler then tries to draw that string into
-a box, which fails with `Orphan text error`. And the tree-sitter client needs
-`web-tree-sitter`, without it the markdown falls back to the raw source and the answer
-arrives with its `**` on screen.

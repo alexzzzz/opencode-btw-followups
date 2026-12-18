@@ -160,15 +160,6 @@ describe("one answer, played once", () => {
     expect(opened.revealing()).toBe(true)
   })
 
-  test("a turn marked played by a caller is drawn whole without a play", () => {
-    const item = turn("x".repeat(1200))
-    const c = clock()
-    const playback = createAnswerPlayback(a, () => [item], c.timer)
-    playback.markPlayed(item)
-    expect(playback.text(0)).toBe("x".repeat(1200))
-    expect(c.starts()).toBe(0)
-  })
-
   test("an answer played in one session plays again in another", () => {
     const item = turn("x".repeat(1200))
     const first = clock()

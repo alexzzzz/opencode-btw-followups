@@ -73,7 +73,12 @@ type RpcHandlers = {
 type Probe = {
   rpc?: RpcHandlers
   storageSet?: (value: unknown) => Promise<void>
+  modelList?: (
+    input?: ModelListInput,
+  ) => Promise<{ readonly data: readonly ReasoningModel[] }>
 }
+
+type ModelListInput = { readonly location?: { readonly directory?: string } }
 
 const setup = async (
   stored: unknown,
@@ -106,12 +111,15 @@ const setup = async (
       },
     },
     model: {
-      list: async (input?: { readonly location?: { readonly directory?: string } }) => ({
-        data:
-          host !== undefined && input?.location?.directory === host.directory
-            ? host.catalogue
-            : catalogue,
-      }),
+      list: async (input?: ModelListInput) => {
+        if (probe?.modelList) return probe.modelList(input)
+        return {
+          data:
+            host !== undefined && input?.location?.directory === host.directory
+              ? host.catalogue
+              : catalogue,
+        }
+      },
     },
   }
   await plugin.setup(context as unknown as Parameters<typeof plugin.setup>[0])
@@ -220,6 +228,71 @@ describe("the generate hook applies side-question reasoning", () => {
     const hook = await setup(reasoningOff, [reduced])
     expect(
       await optionsAfter(hook, { model: ref("not-listed"), messages: [sideQuestion()] }),
+    ).toEqual({ temperature: 0.2 })
+  })
+
+  test("a rejected model list leaves options untouched", async () => {
+    const hook = await setup(reasoningOff, [reduced], undefined, {
+      modelList: async () => {
+        throw new Error("the catalogue is unavailable")
+      },
+    })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2 })
+  })
+
+  test("a toggle on while the catalogue loads does not change the in-flight request", async () => {
+    let started!: () => void
+    let release!: () => void
+    const listing = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const probe: Probe = {
+      modelList: async () => {
+        started()
+        await gate
+        return { data: [reduced] }
+      },
+    }
+    const hook = await setup(reasoningOff, [], undefined, probe)
+    const pending = optionsAfter(hook, {
+      model: ref("deepseek-v4.1-flash-free"),
+      messages: [sideQuestion()],
+    })
+    await listing
+    expect(await probe.rpc!.set({ enabled: true })).toEqual(reasoningOn)
+    release()
+    expect(await pending).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a toggle off after an enabled request starts leaves it untouched", async () => {
+    const probe: Probe = {}
+    const hook = await setup(reasoningOn, [reduced], undefined, probe)
+    const options: Record<string, unknown> = { temperature: 0.2 }
+    const pending = hook({
+      model: ref("deepseek-v4.1-flash-free"),
+      messages: [sideQuestion()],
+      options,
+    })
+    expect(await probe.rpc!.set({ enabled: false })).toEqual(reasoningOff)
+    await pending
+    expect(options).toEqual({ temperature: 0.2 })
+  })
+
+  test("an enabled setting leaves an unsupported model untouched", async () => {
+    const hook = await setup(reasoningOn, [unsupportedModel])
+    expect(
+      await optionsAfter(hook, {
+        model: { providerID: "mystery", id: "mystery-1" },
+        messages: [sideQuestion()],
+      }),
     ).toEqual({ temperature: 0.2 })
   })
 })

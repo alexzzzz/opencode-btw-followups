@@ -7,7 +7,7 @@ import { panelHeights } from "./layout.ts"
 import { movedSinceLast, showsBadge, stateOf, type Sides } from "./state.ts"
 import { releasePlayback } from "./playback.ts"
 import {
-  modelEntry,
+  locatedModel,
   reasoningOptions,
   reasoningStateLabel,
   reasoningSupport,
@@ -82,9 +82,10 @@ export default {
       const own = info?.model
       if (!own) return undefined
       const ref = { providerID: own.providerID, modelID: own.id }
-      const find = (location?: { readonly directory: string }) =>
-        modelEntry(ref, context.data.location.model.list(location))
-      return find(info.location) ?? find() ?? ref
+      const model = locatedModel(ref, info.location, (location) =>
+        context.data.location.model.list(location),
+      )
+      return model ?? ref
     }
 
     const reasoningLabel = (): ReasoningState => {

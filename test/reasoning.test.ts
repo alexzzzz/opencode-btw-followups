@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  locatedModel,
   modelEntry,
   reasoningOptions,
   reasoningStateLabel,
@@ -357,5 +358,30 @@ describe("modelEntry", () => {
   test("a ref the catalogue does not know resolves to nothing", () => {
     expect(modelEntry({ providerID: "openai", modelID: "gpt-4o" }, [entry])).toBeUndefined()
     expect(modelEntry(undefined, [entry])).toBeUndefined()
+  })
+})
+
+describe("locatedModel", () => {
+  const ref = { providerID: "openai", modelID: "gpt-5.1" }
+  const entry: ReasoningModel = {
+    providerID: "openai",
+    modelID: "gpt-5.1",
+    package: "@opencode/ai/providers/openai",
+  }
+
+  test("a model missing from the session catalogue does not fall back to the default one", () => {
+    const list = (location?: { readonly directory: string }) =>
+      location ? [] : [entry]
+    expect(locatedModel(ref, { directory: "/work/project" }, list)).toBeUndefined()
+  })
+
+  test("a session catalogue that was not returned falls back to the default one", () => {
+    const list = (location?: { readonly directory: string }) =>
+      location ? undefined : [entry]
+    expect(locatedModel(ref, { directory: "/work/project" }, list)).toBe(entry)
+  })
+
+  test("a session without a location reads the default catalogue", () => {
+    expect(locatedModel(ref, undefined, () => [entry])).toBe(entry)
   })
 })

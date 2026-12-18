@@ -36,14 +36,6 @@ type Family =
   | "bedrock"
   | "unknown"
 
-const ALWAYS_REASONS = [
-  /^o[134](?:$|[-.])/,
-  /^gpt-5(?:$|-)/,
-  /^gpt-oss(?:$|-)/,
-  /^codex(?:$|-)/,
-  /^deepseek-(?:r1|reasoner)(?:$|[-.])/,
-]
-
 const CLAUDE_REASONER = /claude-(?:opus|sonnet|haiku)-(?:3[.-]7|[4-9])/i
 
 const REASONING_MODELS: Partial<Record<Family, RegExp>> = {
@@ -110,9 +102,7 @@ const decisionFor = (family: Family, model: ReasoningModel): ReasoningDecision =
     return { state: "applied", options: { reasoning: { enabled: false } } }
   }
   if (family === "effort") {
-    return ALWAYS_REASONS.some((pattern) => pattern.test(model.modelID))
-      ? { state: "unsupported" }
-      : { state: "applied", options: { reasoningEffort: "none" } }
+    return { state: "applied", options: { reasoningEffort: "none" } }
   }
   return { state: "unsupported" }
 }
@@ -122,6 +112,18 @@ export const modelEntry = (
   known: readonly ReasoningModel[] | undefined,
 ): ReasoningModel | undefined =>
   ref && known?.find((item) => item.providerID === ref.providerID && item.modelID === ref.modelID)
+
+export const locatedModel = (
+  ref: ModelRef,
+  location: { readonly directory: string } | undefined,
+  list: (location?: { readonly directory: string }) => readonly ReasoningModel[] | undefined,
+): ReasoningModel | undefined => {
+  if (location) {
+    const local = list(location)
+    if (local !== undefined) return modelEntry(ref, local)
+  }
+  return modelEntry(ref, list())
+}
 
 const disablesReasoning = (settings: Record<string, unknown> | undefined): boolean => {
   if (!settings) return false

@@ -51,8 +51,6 @@ From a session, you can use these shortcuts:
 
 The same shortcuts work in subagent sessions, so you can ask your subagents side questions, too.
 
-![The /btw window with the quick prompts open over a long thread](docs/btw-window.png)
-
 ## Working in the window
 
 Ask follow-up questions as you would in a normal chat. Each new question includes the earlier questions and answers, so the model has the context it needs.
@@ -60,8 +58,6 @@ Ask follow-up questions as you would in a normal chat. Each new question include
 Use `PageUp`, `PageDown`, or the mouse wheel to read a long thread. Click a completed part of an answer to copy that section. A click during the answer's reveal copies nothing. To copy the whole thread, press `Ctrl+Shift+C`, choose "Copy the whole side thread" from the command palette, or use `copy thread`. Releasing a text selection over `copy thread` keeps the selection instead of replacing it. To clear the thread, press `Delete` twice while the input field is empty and no answer is active. With text in the field, `Delete` stays a forward delete. It also leaves the thread alone while the quick prompts are open.
 
 The quick prompt list wraps on a narrow terminal. On a short terminal, it uses the rows above the composer and scrolls to keep the chosen prompt visible.
-
-![The btw badge in the status bar](docs/btw-badge.png)
 
 If you close the window while an answer is being prepared and stay in that session, the window opens again when the answer lands. If you move to another session, it leaves you there. A `btw` badge shows below the input field while questions are waiting, an answer is being prepared, or a request has failed; click it to open the window for that session. You can close the window at any time and come back to it with `Ctrl+Up` or `/btw`.
 
