@@ -25,7 +25,8 @@ try {
     () =>
       createComponent(Turn, {
         question: "What changed?",
-        answer: () => "First **block**.\n\nSecond block.\n",
+        answer: () =>
+          "First **block**.\n\n- [x] done\n- [ ] todo\n\n<div>raw <b>html</b></div>\n",
         copy: (text) => copied.push(text),
         selecting: () => false,
         theme,
@@ -42,23 +43,20 @@ try {
   const legacy = markdown as unknown as {
     readonly _blockStates?: readonly { readonly renderable?: Renderable }[]
   }
-  const first =
-    "renderBlock" in MarkdownRenderable.prototype
-      ? markdown.blocks[0]?.renderable
-      : legacy._blockStates?.[0]?.renderable
-  ok(first)
-
-  const before = setup.captureCharFrame().split(RAIL).length - 1
-  await setup.mockMouse.moveTo(first.x + 2, first.y)
-  await setup.flush()
-  const after = setup.captureCharFrame().split(RAIL).length - 1
-  await setup.mockMouse.click(first.x + 2, first.y)
-  await setup.flush()
-
-  deepStrictEqual(
-    { railAdded: after > before, copied },
-    { railAdded: true, copied: ["First block."] },
-  )
+  const states = legacy._blockStates ?? []
+  const expected = ["First block.", "- [x] done\n- [ ] todo", "<div>raw <b>html</b></div>"]
+  const base = setup.captureCharFrame().split(RAIL).length - 1
+  for (const index of expected.keys()) {
+    const renderable = states[index]?.renderable
+    ok(renderable)
+    await setup.mockMouse.moveTo(renderable.x + 2, renderable.y)
+    await setup.flush()
+    const shown = setup.captureCharFrame().split(RAIL).length - 1
+    deepStrictEqual({ index, railAdded: shown > base }, { index, railAdded: true })
+    await setup.mockMouse.click(renderable.x + 2, renderable.y)
+    await setup.flush()
+  }
+  deepStrictEqual(copied, expected)
 } finally {
   const cleanup = setup as unknown as { dispose?: () => Promise<void> }
   if (cleanup.dispose) await cleanup.dispose()
