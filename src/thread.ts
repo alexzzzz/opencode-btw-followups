@@ -41,15 +41,8 @@ export type SessionThread = {
   ask(sessionID: string, question: string): void
   retry(sessionID: string): void
   send(sessionID: string): void
-  failed(
-    sessionID: string | undefined,
-    message: string,
-    title?: string | undefined,
-    question?: string | undefined,
-  ): void
   clear(sessionID: string): void
   crash(sessionID: string | undefined, error: unknown): void
-  view(sessionID: string): SideState
   remember(sessionID: string, draft: string, place: SideState["place"]): void
   dispose(): void
 }
@@ -195,12 +188,10 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
       send(sessionID)
     },
     send,
-    failed,
     clear(sessionID) {
       commit(cleared(sides, sessionID))
     },
     crash: unexpected,
-    view,
     remember(sessionID, draft, place) {
       edit(sessionID, { draft, place })
     },

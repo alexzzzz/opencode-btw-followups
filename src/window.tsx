@@ -647,7 +647,7 @@ export function ThreadDialog(props: {
 
   onCleanup(() => {
     disposing = true
-    const typed = draftOnClose(props.state().asked, browse(), field?.plainText ?? "")
+    const typed = draftOnClose(browse(), field?.plainText ?? "")
     const scrolled = box()
     props.remember(
       typed,
@@ -681,7 +681,7 @@ export function ThreadDialog(props: {
   const hold = () => {
     const scrolled = box()
     if (!scrolled) return
-    reading.onFrame(scrolled, playback.revealing(), held !== undefined)
+    reading.onFrame(scrolled, props.state().turns.length, playback.revealing(), held !== undefined)
     sync()
   }
 
@@ -974,7 +974,7 @@ export function ThreadDialog(props: {
         stickyStart="bottom"
         contentOptions={{ minHeight: 0 }}
         scrollbarOptions={{ visible: false }}
-        onMouseScroll={onScroll}
+        onMouseScroll={() => queueMicrotask(onScroll)}
       >
         <box flexDirection="column" gap={1} paddingLeft={2} paddingRight={2}>
           <For each={props.state().turns}>
@@ -1068,9 +1068,9 @@ export function ThreadDialog(props: {
         }}
         onTyped={() => {
           setTyped((field?.plainText.length ?? 0) > 0)
+          closeList()
           if ((field?.plainText.length ?? 0) === 0) return
           clearing.disarm()
-          closeList()
         }}
         onSubmit={(question) => {
           clearing.disarm()

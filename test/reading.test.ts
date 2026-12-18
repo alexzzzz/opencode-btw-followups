@@ -33,13 +33,13 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, true, true)
+    reading.onFrame(box, 1, true, true)
     expect(scrolled).toEqual([90])
     expect(box.stickyScroll).toBe(false)
     expect(reading.view().hold).toBe(true)
 
     box.scrollHeight = 140
-    reading.onFrame(box, true, true)
+    reading.onFrame(box, 1, true, true)
     expect(scrolled).toEqual([90, 130])
   })
 
@@ -47,7 +47,7 @@ describe("holding the newest question", () => {
     const { box, scrolled } = probe({ scrollTop: 0 })
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, true, true)
+    reading.onFrame(box, 1, true, true)
     expect(scrolled).toEqual([])
     expect(box.stickyScroll).toBe(true)
     expect(reading.view().hold).toBe(false)
@@ -57,7 +57,7 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, true, false)
+    reading.onFrame(box, 1, true, false)
     expect(scrolled).toEqual([])
     expect(box.stickyScroll).toBe(true)
   })
@@ -66,12 +66,12 @@ describe("holding the newest question", () => {
     const { box, scrolled } = atBottom()
     const reading = createReading(undefined, 1)
     reading.entered(box)
-    reading.onFrame(box, true, true)
+    reading.onFrame(box, 1, true, true)
     expect(scrolled).toEqual([90])
 
     reading.onScroll(box, 1)
     box.scrollHeight = 140
-    reading.onFrame(box, true, true)
+    reading.onFrame(box, 1, true, true)
     expect(scrolled).toEqual([90])
     expect(box.stickyScroll).toBe(true)
   })
@@ -94,7 +94,7 @@ describe("holding the newest question", () => {
     expect(scrolled).toEqual([90, 30])
     expect(later.view().place).toBeUndefined()
 
-    later.onFrame(box, true, true)
+    later.onFrame(box, 4, true, true)
     expect(later.view().hold).toBe(false)
   })
 })
@@ -118,6 +118,33 @@ describe("the below and above notice", () => {
     box.scrollTo(90)
     reading.onScroll(box, 3)
     expect(reading.view().newAnswers).toBe(0)
+  })
+
+  test("a frame at the end clears the notice and advances what has been seen", () => {
+    const { box } = probe({ scrollTop: 0 })
+    const reading = createReading(undefined, 1)
+    reading.entered(box)
+    reading.onAnswer(3, box)
+    expect(reading.view().newAnswers).toBe(2)
+
+    box.scrollTo(90)
+    reading.onFrame(box, 3, false, false)
+    expect(reading.view().newAnswers).toBe(0)
+    expect(reading.view().below).toBe(0)
+
+    box.scrollTo(0)
+    reading.onAnswer(4, box)
+    expect(reading.view().newAnswers).toBe(1)
+  })
+
+  test("a frame above the end leaves the notice and its count alone", () => {
+    const { box } = probe({ scrollTop: 0 })
+    const reading = createReading(undefined, 1)
+    reading.entered(box)
+    reading.onAnswer(3, box)
+
+    reading.onFrame(box, 3, false, false)
+    expect(reading.view().newAnswers).toBe(2)
   })
 
   test("the counts describe the whole transcript", () => {

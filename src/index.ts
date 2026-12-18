@@ -31,7 +31,7 @@ export default Plugin.define({
     const generate = await context.session.hook("generate", async (input) => {
       const enabled = reasoning.enabled
       if (enabled) return
-      const last = [...input.messages].reverse().find((entry) => entry.role === "user")
+      const last = input.messages.findLast((entry) => entry.role === "user")
       if (!last || last.role !== "user") return
       const text = last.content.find((part) => part.type === "text")
       if (!text || text.type !== "text" || !isSideQuestion(text.text)) return
