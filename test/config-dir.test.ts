@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { delimiter, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
@@ -94,13 +94,39 @@ describe("configDir", () => {
     expect(result.stdout.trim()).toBe(join(xdg, "opencode"))
   })
 
-  test("returns the config directory reported by opencode", async () => {
+  test("OPENCODE_CONFIG_DIR wins over XDG_CONFIG_HOME and home when opencode is missing from PATH", async () => {
+    const paths = await fixture()
+    const configured = join(paths.root, "configured-config")
+    const xdg = join(paths.root, "xdg-config")
+    const result = configDir(
+      environment(paths, { OPENCODE_CONFIG_DIR: configured, XDG_CONFIG_HOME: xdg }),
+    )
+
+    expect(result.status).toBe(0)
+    expect(result.stdout.trim()).toBe(configured)
+  })
+
+  test("resolves a relative OPENCODE_CONFIG_DIR to an absolute path", async () => {
+    const paths = await fixture()
+    const relative = join("relative", "config")
+    const result = configDir(environment(paths, { OPENCODE_CONFIG_DIR: relative }))
+
+    expect(result.status).toBe(0)
+    expect(result.stdout.trim()).toBe(resolve(root, relative))
+  })
+
+  test("returns the config directory reported by opencode over OPENCODE_CONFIG_DIR and XDG_CONFIG_HOME", async () => {
     const paths = await fixture()
     await installOpencode(paths.bin)
     const reported = join(paths.root, "reported-config")
+    const configured = join(paths.root, "configured-config")
     const xdg = join(paths.root, "xdg-config")
     const result = configDir(
-      environment(paths, { XDG_CONFIG_HOME: xdg, FAKE_OPENCODE_CONFIG: reported }),
+      environment(paths, {
+        OPENCODE_CONFIG_DIR: configured,
+        XDG_CONFIG_HOME: xdg,
+        FAKE_OPENCODE_CONFIG: reported,
+      }),
     )
 
     expect(result.status).toBe(0)

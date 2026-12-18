@@ -14,7 +14,13 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
-async function fixture() {
+function systemDirs() {
+  if (process.platform !== "win32") return []
+  const windows = process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows"
+  return [join(windows, "System32"), windows]
+}
+
+async function fixture(installOpencode = true) {
   const root = await mkdtemp(join(tmpdir(), "btw-deploy-"))
   roots.push(root)
   const bin = join(root, "bin")
@@ -22,6 +28,7 @@ async function fixture() {
   const host = join(bin, "host.mjs")
   await mkdir(bin, { recursive: true })
   await mkdir(home, { recursive: true })
+  if (!installOpencode) return { root, bin, home }
   await writeFile(
     host,
     [
@@ -58,7 +65,7 @@ function environment(paths: { bin: string; home: string }) {
 }
 
 function deploy(env: NodeJS.ProcessEnv, ...args: string[]) {
-  const result = spawnSync("node", [script, ...args], { cwd: root, env, encoding: "utf8" })
+  const result = spawnSync(process.execPath, [script, ...args], { cwd: root, env, encoding: "utf8" })
   if (result.error) throw result.error
   return result
 }
@@ -106,5 +113,30 @@ describe("deploy config discovery", () => {
     expect(deploy(env).status).toBe(0)
     await expectDeployed(join(paths.home, ".config", "opencode", "plugins", "btw-followups"))
     expect(deploy(env, "--check").status).toBe(0)
+  })
+
+  test("OPENCODE_CONFIG_DIR selects the target when opencode is missing from PATH for deploy and deploy:check", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const xdg = join(paths.root, "xdg-config")
+    const env: NodeJS.ProcessEnv = {
+      ...environment(paths),
+      PATH: [paths.bin, ...systemDirs()].join(delimiter),
+      OPENCODE_CONFIG_DIR: configured,
+      XDG_CONFIG_HOME: xdg,
+    }
+
+    const before = deploy(env, "--check")
+    expect(before.status).toBe(1)
+    expect(before.stdout).toContain(configured)
+
+    expect(deploy(env).status).toBe(0)
+    await expectDeployed(join(configured, "plugins", "btw-followups"))
+    expect(existsSync(join(xdg, "opencode", "plugins", "btw-followups"))).toBe(false)
+    expect(existsSync(join(paths.home, ".config", "opencode", "plugins", "btw-followups"))).toBe(false)
+
+    const after = deploy(env, "--check")
+    expect(after.status).toBe(0)
+    expect(after.stdout).toContain(configured)
   })
 })

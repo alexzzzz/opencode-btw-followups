@@ -912,9 +912,11 @@ The evidence behind the checkout instructions in `README.md`.
   name.
 - `scripts/config-dir.mjs` asks `opencode debug paths config` for the canonical directory.
   `deploy`, `deploy:check`, and the README examples use that answer, so `XDG_CONFIG_HOME` and
-  `OPENCODE_CONFIG_DIR` select the same files for the host and the developer. The home-directory
-  layout is a fallback only when the `opencode` executable is missing. A host command that exists
-  and fails stops deployment instead of silently choosing another directory.
+  `OPENCODE_CONFIG_DIR` select the same files for the host and the developer. When the `opencode`
+  executable is missing from `PATH`, the fallback takes `OPENCODE_CONFIG_DIR` first, resolved to an
+  absolute path, then `XDG_CONFIG_HOME/opencode`, then the home `.config/opencode` directory. A
+  host command that exists and fails stops deployment instead of silently choosing another
+  directory.
 - A directory target must hold a `package.json` or an index file, or it is skipped with
   `Plugin directory ... is missing package.json or index file`.
 - The loader takes the terminal half from `exports["./tui"]`, and the server half from
