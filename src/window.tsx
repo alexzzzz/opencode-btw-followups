@@ -28,7 +28,6 @@ import {
   bindings,
   retryQuestion,
   type Binding,
-  type Hint,
   type InteractionMode,
   type Intent,
   type ListEffect,
@@ -40,7 +39,8 @@ import {
   countLabel,
   FOOTER_GAP,
   FOOTER_PAD,
-  footerHints,
+  footerRow,
+  type FooterRow,
 } from "./footer.ts"
 import { COMPOSER_ROWS, listTranscriptRoom, panelHeights, windowFits } from "./layout.ts"
 import { RAIL } from "./rail.ts"
@@ -462,10 +462,8 @@ function Footer(props: {
   readonly theme: Theme
   readonly armed: boolean
   readonly confirm: () => string
-  readonly copy: () => string
+  readonly row: () => FooterRow
   readonly onCopy: () => void
-  readonly hints: () => readonly Hint[]
-  readonly right: () => string
   readonly highlight: () => boolean
   readonly onRight: () => void
 }) {
@@ -484,31 +482,35 @@ function Footer(props: {
         when={props.armed}
         fallback={
           <>
-            <text fg={muted()} onMouseUp={props.onCopy} wrapMode="none">
-              {props.copy()}
-            </text>
-            <box flexDirection="row" flexShrink={1} overflow="hidden">
-              <For each={props.hints()}>
-                {(hint) => (
-                  <>
-                    <text fg={props.theme.text.base} wrapMode="none">
-                      {hint[0]}
-                    </text>
-                    <text fg={muted()} wrapMode="none">
-                      {hint[1]}
-                    </text>
-                  </>
-                )}
-              </For>
-            </box>
+            <Show when={props.row().copy}>
+              <text fg={muted()} onMouseUp={props.onCopy} wrapMode="none">
+                {props.row().copy}
+              </text>
+            </Show>
+            <Show when={props.row().hints.length > 0}>
+              <box flexDirection="row" flexShrink={1} overflow="hidden">
+                <For each={props.row().hints}>
+                  {(hint) => (
+                    <>
+                      <text fg={props.theme.text.base} wrapMode="none">
+                        {hint[0]}
+                      </text>
+                      <text fg={muted()} wrapMode="none">
+                        {hint[1]}
+                      </text>
+                    </>
+                  )}
+                </For>
+              </box>
+            </Show>
             <text fg={muted()} flexGrow={1} />
-            <Show when={props.right()}>
+            <Show when={props.row().right}>
               <text
                 fg={props.highlight() ? props.theme.hue.interactive[200] : muted()}
                 wrapMode="none"
                 onMouseUp={props.onRight}
               >
-                {props.right()}
+                {props.row().right}
               </text>
             </Show>
           </>
@@ -900,10 +902,13 @@ export function ThreadDialog(props: {
   const turnCount = () => props.state().turns.length
 
   const countText = () => countLabel(turnCount(), props.state().pending.length)
-  const copyText = () => copyLabel(turnCount())
-  const rightText = () => belowLabel(readingView().newAnswers, readingView().below)
+  const footer = () => {
+    const view = readingView()
+    const right = belowLabel(view.newAnswers, view.below)
+    const compact = belowLabel(view.newAnswers, view.below, true)
+    return footerRow(mode(), width(), copyLabel(turnCount()), right, compact)
+  }
   const confirmText = () => clearLabel(turnCount(), width())
-  const hintTier = () => footerHints(mode(), width(), copyText(), rightText())
   const header = () =>
     headerRow(
       width(),
@@ -1087,10 +1092,8 @@ export function ThreadDialog(props: {
         theme={theme}
         armed={armed()}
         confirm={confirmText}
-        copy={copyText}
+        row={footer}
         onCopy={copyThread}
-        hints={hintTier}
-        right={rightText}
         highlight={() => readingView().newAnswers > 0}
         onRight={scrollToEnd}
       />
