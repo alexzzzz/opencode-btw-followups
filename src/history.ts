@@ -1,4 +1,4 @@
-export const HISTORY_LIMIT = 200
+export const HISTORY_LIMIT = 100
 
 export type Browse = {
   readonly index: number | null

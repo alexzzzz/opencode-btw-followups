@@ -23,11 +23,11 @@ describe("remembered", () => {
     expect(remembered([], "  why  ")).toEqual(["why"])
   })
 
-  test("the oldest question goes once the list is full", () => {
-    const full = Array.from({ length: HISTORY_LIMIT }, (_, index) => `q${index}`)
+  test("the oldest question goes once the list holds 100 questions", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
     const after = remembered(full, "newest")
 
-    expect(after).toHaveLength(HISTORY_LIMIT)
+    expect(after).toHaveLength(100)
     expect(after[0]).toBe("q1")
     expect(after.at(-1)).toBe("newest")
   })

@@ -124,7 +124,7 @@ What the host settles, and this window keeps:
 
 - The list runs oldest first and `Up` enters at the newest question. A second `Up` moves one
   back, and `Down` moves one forward.
-- The list is capped at 200 questions and drops a question that repeats the one before it.
+- The list is capped at 100 questions and drops a question that repeats the one before it.
 - The cursor lands at the start of an older question and at the end of a newer one, which is
   where the reader would type next in either direction.
 - `Down` past the newest question brings back the draft the walk started from, at its end.
