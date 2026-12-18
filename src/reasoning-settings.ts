@@ -1,23 +1,13 @@
 export type ReasoningSettingsAdapters = {
   readonly read: () => Promise<boolean | undefined>
   readonly write: (enabled: boolean) => Promise<boolean | undefined>
-  readonly clock: () => number
   readonly onChange: (enabled: boolean) => void
 }
 
 export type ReasoningSettings = {
-  readonly current: () => boolean
   readonly toggle: () => Promise<void>
   readonly prepare: () => Promise<boolean>
 }
-
-type Stamp = {
-  readonly at: number
-  readonly seq: number
-}
-
-const sameStamp = (left: Stamp | undefined, right: Stamp): boolean =>
-  left !== undefined && left.at === right.at && left.seq === right.seq
 
 export const createReasoningSettings = (
   adapters: ReasoningSettingsAdapters,
@@ -25,8 +15,7 @@ export const createReasoningSettings = (
   let value = false
   let confirmed = false
   let chosen = false
-  let sequence = 0
-  let latest: Stamp | undefined
+  let latest = 0
   let writes: Promise<void> = Promise.resolve()
 
   const setValue = (next: boolean) => {
@@ -48,16 +37,14 @@ export const createReasoningSettings = (
       },
     )
 
-  const enqueue = (enabled: boolean, stamp: Stamp): Promise<void> => {
+  const enqueue = (enabled: boolean, seq: number): Promise<void> => {
     const run = async () => {
       await loaded
-      try {
-        const answer = await adapters.write(enabled)
-        confirmed = answer ?? enabled
-        if (sameStamp(latest, stamp)) setValue(confirmed)
-      } catch {
-        if (sameStamp(latest, stamp)) setValue(confirmed)
-      }
+      confirmed = await adapters.write(enabled).then(
+        (answer) => answer ?? enabled,
+        () => confirmed,
+      )
+      if (latest === seq) setValue(confirmed)
     }
     const next = writes.then(run, run)
     writes = next
@@ -65,14 +52,12 @@ export const createReasoningSettings = (
   }
 
   return {
-    current: () => value,
     toggle() {
       chosen = true
-      const stamp: Stamp = { at: adapters.clock(), seq: ++sequence }
-      latest = stamp
+      const seq = ++latest
       const enabled = !value
       setValue(enabled)
-      return enqueue(enabled, stamp)
+      return enqueue(enabled, seq)
     },
     async prepare() {
       await loaded
