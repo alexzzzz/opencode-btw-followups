@@ -78,13 +78,24 @@ binds `Ctrl+D` and `Shift+Delete` to the same forward delete, and the window doe
 
 One press would therefore sit one careless keystroke away from throwing away a conversation
 that cannot be recovered, so the drop waits for a second press within four seconds and the
-footer carries the warning while it waits. Autorepeat must not confirm the warning it just
-armed. Under the kitty protocol the host marks a repeat with `eventType: "repeat"`, and those
-are ignored; a terminal without that protocol sends the same press again with no marker at
-all, so the second press must also arrive at least 300 ms after the first, which is longer
-than keyboard autorepeat ever takes. Typing the first character into the composer disarms the
-warning, because an empty composer is the only place the key means a clear. Asking a quick
-prompt disarms it too, because that request starts new work under the warning.
+footer carries the warning while it waits. `src/confirm.ts` is a pure state machine behind the
+warning, with the clock and one-shot timers injected, and `test/confirm.test.ts` holds its
+transitions.
+
+Autorepeat must not confirm the warning it just armed. A press the host marks as a repeat with
+`eventType: "repeat"` or `repeated` is ignored. Under the kitty protocol a release event can
+also arrive after the arming press, and when one has been observed the armed press was let go,
+so the next press may confirm; a key still held down has repeated without releasing and cannot
+take that path. A terminal that reports no release events still needs a deliberate action: the
+second press must come within 300 ms of the arming press and then a 400 ms guard must pass with
+no further press. A third press inside the guard cancels the warning, so a steady auto-repeat
+cannot complete the pattern at any rate: a repeat interval longer than 300 ms makes each press
+re-arm rather than enter the guard, and one of 300 ms or less enters the guard only for the
+next repeat to cancel it, because the guard is longer than the quick window. A later isolated
+press re-arms the warning rather than confirming. Typing the first character into the composer
+disarms the warning, because an empty composer is the only place the key means a clear. Asking
+a quick prompt, submitting a question, retrying a failed one, and closing the window disarm it
+too, because each starts new work or ends the view under the warning.
 
 The warning takes the footer row: on the shortest terminal `transcript()` allows the panel
 is already full once the composer has grown to `COMPOSER_ROWS`, and one more row would push
@@ -97,7 +108,9 @@ answer joins the emptied thread, the queue keeps what has not gone out, and the 
 the reader asked to drop the history, not the work in progress. A paused queue stays paused,
 so clearing a failed thread cannot turn into an automatic retry. A new question resumes it.
 A clear also resets the reveal timer and the "new answers below" notice, since both count turns
-that are gone.
+that are gone. A confirmed clear stops active answer playback before the turns go, so no reveal
+tick keeps writing against the cleared thread; the played-answer memory and the next answer's
+playback stay as they are.
 
 ## The questions asked before
 
@@ -971,10 +984,10 @@ that it still loads.
 The pure modules are covered by tests, and they are the primary seam: the prompt the thread
 travels in, Unicode playback and cleanup, the answer-copy guard, quick-list geometry and scrolling,
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
-session, and the footer's fitting arithmetic. `test/index.test.ts` drives the server entrypoint
-with a fake host and holds the reduced server handoff, including a catalogue that exists only at
-the session's location. `bun run check` typechecks, runs the suite and builds the package. The fixed
-long-thread benchmark is recorded under "The long-thread benchmark".
+session, the clear-confirmation state machine, and the footer's fitting arithmetic. `test/index.test.ts`
+drives the server entrypoint with a fake host and holds the reduced server handoff, including a
+catalogue that exists only at the session's location. `bun run check` typechecks, runs the suite and
+builds the package. The fixed long-thread benchmark is recorded under "The long-thread benchmark".
 
 The packaging is verified by `bun run release:smoke`. The command packs a clean source archive,
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a

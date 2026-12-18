@@ -34,8 +34,8 @@ copy is behind. A change the copy does not hold is a change the window never sho
   the block under the pointer for the rail beside it.
 - `src/contract.ts` is the RPC contract both halves import, and the third package export.
 - `src/prompt.ts`, `src/layout.ts`, `src/quick.ts`, `src/state.ts`, `src/footer.ts`,
-  `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts` and `src/pointer.ts`
-  are pure, and `test/` covers them.
+  `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`, `src/confirm.ts` and
+  `src/pointer.ts` are pure, and `test/` covers them.
 - `README.md` is what a user reads.
 - `scripts/config-dir.mjs` resolves the config directory reported by `opencode debug paths config`.
   Deployment and the documented examples use that answer.

@@ -72,6 +72,7 @@ import {
   type QuickCardGeometry,
 } from "./quick.ts"
 import { createAnswerPlayback, type Timer } from "./playback.ts"
+import { createClearConfirm } from "./confirm.ts"
 import { gapBelow, type Failure, type Reading, type SideState } from "./state.ts"
 
 type Theme = Plugin.Context["theme"]
@@ -87,12 +88,6 @@ const DASH = "┈"
 const MOVED_LABEL = " the session behind btw carried on "
 
 const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
-
-const CONFIRM_MS = 4000
-
-const REPEAT_GAP_MS = 100
-
-const HOLD_WATCH_MS = 150
 
 function modelName(data: Plugin.Context["data"], sessionID: string) {
   const info = data.session.get(sessionID)
@@ -116,50 +111,6 @@ function useSpinnerFrame(running: () => boolean = () => true) {
   })
 
   return frame
-}
-
-function useClearConfirm(count: () => number, clear: () => void) {
-  const [armed, setArmed] = createSignal(false)
-  let confirmTimer: ReturnType<typeof setTimeout> | undefined
-  let holdTimer: ReturnType<typeof setTimeout> | undefined
-  let lastPress = 0
-
-  const disarm = () => {
-    clearTimeout(confirmTimer)
-    confirmTimer = undefined
-    clearTimeout(holdTimer)
-    holdTimer = undefined
-    setArmed(false)
-  }
-
-  const press = () => {
-    if (count() === 0) return
-    const now = Date.now()
-    if (holdTimer !== undefined) {
-      disarm()
-      lastPress = now
-      return
-    }
-    if (now - lastPress < REPEAT_GAP_MS) {
-      lastPress = now
-      return
-    }
-    lastPress = now
-    if (!armed()) {
-      setArmed(true)
-      confirmTimer = setTimeout(disarm, CONFIRM_MS)
-      return
-    }
-    holdTimer = setTimeout(() => {
-      holdTimer = undefined
-      disarm()
-      clear()
-    }, HOLD_WATCH_MS)
-  }
-
-  onCleanup(disarm)
-
-  return { armed, disarm, press }
 }
 
 function Clickable(props: {
@@ -753,11 +704,37 @@ export function ThreadDialog(props: {
     })
   })
 
-  const clearing = useClearConfirm(() => props.state().turns.length, () => {
-    held = undefined
-    reading.onAnswer(0, box())
-    props.clear()
-    sync()
+  const [armed, setArmed] = createSignal(false)
+  const clearing = createClearConfirm({
+    count: () => props.state().turns.length,
+    clear: () => {
+      playback.stop()
+      held = undefined
+      reading.onAnswer(0, box())
+      props.clear()
+      sync()
+    },
+    timer: {
+      now: () => Date.now(),
+      after: (ms: number, run: () => void) => {
+        const id = setTimeout(run, ms)
+        return () => clearTimeout(id)
+      },
+    },
+    onArmed: setArmed,
+  })
+
+  const onRelease = (event: KeyEvent) => {
+    if (event.name === "delete") clearing.release()
+  }
+
+  onMount(() => {
+    context.renderer.keyInput.on("keyrelease", onRelease)
+  })
+
+  onCleanup(() => {
+    context.renderer.keyInput.off("keyrelease", onRelease)
+    clearing.disarm()
   })
 
   const moveScroller =
@@ -840,8 +817,7 @@ export function ThreadDialog(props: {
     clear: (_binding, _input, event) => {
       if ((field?.plainText.length ?? 0) > 0) return false
       event?.preventDefault()
-      if (event?.eventType === "repeat" || event?.repeated) return
-      clearing.press()
+      clearing.press(event)
     },
     retry: (_binding, _input, event) => {
       if ((field?.plainText.length ?? 0) > 0) return false
@@ -1098,7 +1074,7 @@ export function ThreadDialog(props: {
 
       <Footer
         theme={theme}
-        armed={clearing.armed()}
+        armed={armed()}
         confirm={confirmText}
         copy={copyText}
         onCopy={copyThread}
