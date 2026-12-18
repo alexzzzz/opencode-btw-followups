@@ -135,7 +135,11 @@ because it is a fact about what that session asked. A question is stored trimmed
 composer already trims it before asking. A clear keeps the list: `Delete` drops the turns the
 thread would resend, and what the reader typed is not one of them. The walk itself lives in the
 window, an index and the saved draft, because a position means nothing once the window is down,
-and the draft is what the window writes back to `SideState.draft`.
+and the draft is what the window writes back to `SideState.draft`. What the window writes back is
+the field it can see, not the saved draft, whenever the two disagree: an edited recalled question
+is work the reader typed, and only a recalled question left exactly as it was recalled is still
+not a draft. A field cleared after a recall is written back empty, because the reader who erased
+the question meant the erasure.
 
 `Down` is cursor movement and nothing else. A press at the end of the last line with nothing left to
 recall leaves the cursor where it is, and the quick prompt list is opened by `Ctrl+Up` inside the

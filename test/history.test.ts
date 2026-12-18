@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { HISTORY_LIMIT, NOT_BROWSING, recalled, remembered } from "../src/history.ts"
+import { HISTORY_LIMIT, NOT_BROWSING, draftOnClose, recalled, remembered } from "../src/history.ts"
 
 describe("remembered", () => {
   test("a question is kept as the one to recall first", () => {
@@ -38,6 +38,31 @@ describe("remembered", () => {
 
     expect(before).toEqual(["one"])
     expect(after).not.toBe(before)
+  })
+})
+
+describe("draftOnClose", () => {
+  const asked = ["first", "second", "third"]
+
+  test("what was typed with nothing recalled is the draft", () => {
+    expect(draftOnClose(asked, NOT_BROWSING, "half a thought")).toBe("half a thought")
+  })
+
+  test("a recalled question left untouched is not the draft", () => {
+    expect(draftOnClose(asked, { index: 2, draft: "" }, "third")).toBe("")
+    expect(draftOnClose(asked, { index: 1, draft: "half a thought" }, "second")).toBe("half a thought")
+  })
+
+  test("a recalled question edited in the field is the draft", () => {
+    expect(draftOnClose(asked, { index: 2, draft: "" }, "third, but narrower")).toBe("third, but narrower")
+  })
+
+  test("a recalled question cleared in the field leaves no draft behind", () => {
+    expect(draftOnClose(asked, { index: 2, draft: "half a thought" }, "")).toBe("")
+  })
+
+  test("a question no longer in the list keeps what the field holds", () => {
+    expect(draftOnClose([], { index: 2, draft: "" }, "third")).toBe("third")
   })
 })
 

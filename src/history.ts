@@ -20,6 +20,11 @@ export const remembered = (items: readonly string[], question: string): readonly
   return [...items, asked].slice(-HISTORY_LIMIT)
 }
 
+export const draftOnClose = (items: readonly string[], browse: Browse, text: string): string => {
+  if (browse.index === null) return text
+  return items[browse.index] === text ? browse.draft : text
+}
+
 export const recalled = (
   items: readonly string[],
   browse: Browse,

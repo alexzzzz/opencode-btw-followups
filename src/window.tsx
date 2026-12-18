@@ -63,7 +63,7 @@ import {
   type AnswerToken,
   type PointerSurface,
 } from "./pointer.ts"
-import { NOT_BROWSING, recalled, type Browse } from "./history.ts"
+import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "./history.ts"
 import {
   QUICK_PROMPTS,
   nextChoice,
@@ -682,7 +682,7 @@ export function ThreadDialog(props: {
   )
 
   onCleanup(() => {
-    const typed = browse().index === null ? field?.plainText ?? "" : browse().draft
+    const typed = draftOnClose(props.state().asked, browse(), field?.plainText ?? "")
     const scrolled = box()
     props.remember(
       typed,
