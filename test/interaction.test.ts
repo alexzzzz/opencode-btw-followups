@@ -14,9 +14,10 @@ import {
   clearLabel,
   copyLabel,
   countLabel,
-  footerHints,
+  footerRow,
   FOOTER_GAP,
   FOOTER_PAD,
+  type FooterRow,
 } from "../src/footer.ts"
 
 const mode = (over: Partial<InteractionMode> = {}): InteractionMode => ({
@@ -167,7 +168,7 @@ const PANEL_WIDTH = 88
 type HintOver = { panelWidth?: number; copy?: string; right?: string }
 
 const hintsFor = (m: InteractionMode, over: HintOver = {}) =>
-  footerHints(m, over.panelWidth ?? PANEL_WIDTH, over.copy ?? "copy thread", over.right ?? "")
+  footerRow(m, over.panelWidth ?? PANEL_WIDTH, over.copy ?? "copy thread", over.right ?? "").hints
 
 const keyNames = (m: InteractionMode, over: HintOver = {}) =>
   hintsFor(m, over).map(([key]) => key)
@@ -216,6 +217,112 @@ describe("the hint table", () => {
         }
       }
     }
+  })
+
+  test("the whole footer row fits its panel at every supported width", () => {
+    for (const panelWidth of [20, 30, 44, 60, 88]) {
+      for (const m of MODES) {
+        for (const copy of ["copy thread", "nothing to copy"]) {
+          for (const [right, compact] of [
+            ["", ""],
+            [belowLabel(1, 0), belowLabel(1, 0, true)],
+            [belowLabel(2, 0), belowLabel(2, 0, true)],
+            [belowLabel(0, 4), belowLabel(0, 4, true)],
+            [belowLabel(0, 100), belowLabel(0, 100, true)],
+          ] as const) {
+            const row = footerRow(m, panelWidth, copy, right, compact)
+            const hintWidth = row.hints.reduce((sum, [key, rest]) => sum + key.length + rest.length, 0)
+            const parts = (row.copy ? 1 : 0) + (row.right ? 1 : 0) + (row.hints.length ? 1 : 0)
+            const composed =
+              2 * FOOTER_PAD +
+              row.copy.length +
+              row.right.length +
+              hintWidth +
+              FOOTER_GAP * parts
+            expect(composed).toBeLessThanOrEqual(panelWidth)
+            expect([right, compact]).toContain(row.right)
+          }
+        }
+      }
+    }
+  })
+
+  test("the whole row keeps wide wording, compacts the notice, then drops the copy label", () => {
+    const full = belowLabel(2, 0)
+    const compact = belowLabel(2, 0, true)
+    expect(compact).toBe("↓ 2 new")
+
+    const wide = footerRow(IDLE, 88, "copy thread", full, compact)
+    expect(wide.right).toBe(full)
+    expect(wide.copy).toBe("copy thread")
+
+    const roomy = footerRow(IDLE, 60, "copy thread", full, compact)
+    expect(roomy).toEqual({ copy: "copy thread", hints: [], right: full })
+
+    for (const panelWidth of [44, 30]) {
+      const row = footerRow(IDLE, panelWidth, "copy thread", full, compact)
+      expect(row).toEqual({ copy: "copy thread", hints: [], right: compact })
+    }
+
+    expect(footerRow(IDLE, 20, "copy thread", full, compact)).toEqual({
+      copy: "",
+      hints: [],
+      right: compact,
+    })
+  })
+
+  test("omitted labels reserve neither text nor gap width", () => {
+    const row = footerRow(IDLE, 20, "nothing to copy", "↓ 100 below", "↓ 100 below")
+    expect(row).toEqual({ copy: "", hints: [], right: "↓ 100 below" })
+    const composed = 2 * FOOTER_PAD + row.right.length + FOOTER_GAP
+    expect(composed).toBe(18)
+    expect(composed).toBeLessThanOrEqual(20)
+
+    expect(footerRow(IDLE, 20, "nothing to copy", "", "")).toEqual({
+      copy: "",
+      hints: [],
+      right: "",
+    })
+    expect(footerRow(IDLE, 30, "nothing to copy", "", "")).toEqual({
+      copy: "nothing to copy",
+      hints: [],
+      right: "",
+    })
+  })
+
+  test("full wording and hint tiers stay unchanged on wide panels", () => {
+    const row: FooterRow = footerRow(IDLE, 88, "copy thread", "", "")
+    expect(row.copy).toBe("copy thread")
+    expect(row.hints.map(([key]) => key)).toEqual([
+      "ctrl+up/down",
+      "ctrl+home/end",
+      "delete",
+    ])
+  })
+
+  test("while the quick list owns Enter the queue hint is hidden and returns when it closes", () => {
+    const waitingTyped = mode({ waiting: true, typed: true })
+    const listed = mode({ waiting: true, typed: true, listed: true })
+    expect(keyNames(waitingTyped, { panelWidth: 200 })).toEqual([
+      "enter",
+      "ctrl+home/end",
+      "ctrl+shift+c",
+    ])
+    expect(hintsFor(waitingTyped, { panelWidth: 200 }).find(([key]) => key === "enter")).toEqual([
+      "enter",
+      " queues · ",
+    ])
+    expect(keyNames(listed, { panelWidth: 200 })).toEqual(["ctrl+home/end", "ctrl+shift+c"])
+    expect(hintsFor(listed, { panelWidth: 200 }).some(([key]) => key === "enter")).toBe(false)
+    const closed = mode({ waiting: true, typed: true, listed: false })
+    expect(keyNames(closed, { panelWidth: 200 })).toEqual([
+      "enter",
+      "ctrl+home/end",
+      "ctrl+shift+c",
+    ])
+    expect(bindings(() => listed).find((binding) => binding.intent === "choose")?.enabled()).toBe(
+      true,
+    )
   })
 
   test("a panel too narrow for a hint draws none", () => {
@@ -356,6 +463,48 @@ describe("the footer labels", () => {
     expect(belowLabel(0, 4)).toBe("↓ 4 below")
   })
 
+  test("the compact notice keeps the count and stays actionable", () => {
+    expect(belowLabel(1, 4, true)).toBe("↓ 1 new")
+    expect(belowLabel(3, 4, true)).toBe("↓ 3 new")
+    expect(belowLabel(0, 4, true)).toBe("↓ 4 below")
+    expect(belowLabel(0, 0, true)).toBe("")
+  })
+
+  test("a large count keeps a compact notice that fits a twenty-cell row", () => {
+    expect(belowLabel(0, 99999, true)).toBe("↓ 99999 below")
+    expect(belowLabel(0, 100000, true)).toBe("↓ 100000")
+    expect(belowLabel(100000, 0, true)).toBe("↓ 100000 new")
+    expect(belowLabel(1000000, 0, true)).toBe("↓ 1000000 new")
+    expect(belowLabel(10000000, 0, true)).toBe("↓ 10000000")
+    for (const right of [
+      belowLabel(0, 100000),
+      belowLabel(0, 1000000),
+      belowLabel(100000, 0),
+      belowLabel(10000000, 0),
+    ]) {
+      const count = Number(right.match(/\d+/)?.[0])
+      const compact = right.includes("new")
+        ? belowLabel(count, 0, true)
+        : belowLabel(0, count, true)
+      const row = footerRow(IDLE, 20, "copy thread", right, compact)
+      expect(row.right).not.toBe("")
+      expect(row.copy).toBe("")
+      const composed =
+        2 * FOOTER_PAD +
+        row.copy.length +
+        row.right.length +
+        row.hints.reduce((sum, [key, rest]) => sum + key.length + rest.length, 0) +
+        FOOTER_GAP * ((row.copy ? 1 : 0) + (row.right ? 1 : 0) + (row.hints.length ? 1 : 0))
+      expect(composed).toBeLessThanOrEqual(20)
+    }
+  })
+
+  test("a notice too wide even when compact is dropped rather than clipped", () => {
+    const right = belowLabel(0, 1000000000000000)
+    const row = footerRow(IDLE, 20, "copy thread", right, belowLabel(0, 1000000000000000, true))
+    expect(row).toEqual({ copy: "", hints: [], right: "" })
+  })
+
   test("a wide panel names the count and the escape", () => {
     expect(clearLabel(1, PANEL_WIDTH)).toBe("delete again to clear 1 question · esc keeps them")
   })
@@ -365,6 +514,28 @@ describe("the footer labels", () => {
   })
 
   test("a narrow panel drops the reassurance rather than cut it", () => {
-    expect(clearLabel(2, 20)).toBe("delete again to clear 2")
+    expect(clearLabel(2, 44)).toBe("delete again to clear 2")
+    expect(clearLabel(2, 30)).toBe("delete again to clear 2")
+  })
+
+  test("each clear warning wording fits a 20-cell panel down to the minimal whole warning", () => {
+    expect(clearLabel(2, 20)).toBe("delete again")
+    expect(clearLabel(1, 20)).toBe("delete again")
+    const long = clearLabel(2, 88)
+    const short = clearLabel(2, 44)
+    const minimal = clearLabel(2, 20)
+    expect(long).not.toBe(short)
+    expect(short).not.toBe(minimal)
+    for (const [panelWidth, expected] of [
+      [20, minimal],
+      [30, short],
+      [44, short],
+      [60, long],
+      [88, long],
+    ] as const) {
+      const row = clearLabel(2, panelWidth)
+      expect(row).toBe(expected)
+      expect(row.length + 2 * FOOTER_PAD).toBeLessThanOrEqual(panelWidth)
+    }
   })
 })

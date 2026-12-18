@@ -275,7 +275,7 @@ const GROUPS: readonly Group[] = [
     hint: {
       id: "queues",
       rest: " queues",
-      live: (mode) => mode.waiting && mode.typed,
+      live: (mode) => mode.waiting && mode.typed && !mode.listed,
     },
   },
 ]

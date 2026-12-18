@@ -124,7 +124,7 @@ What the host settles, and this window keeps:
 
 - The list runs oldest first and `Up` enters at the newest question. A second `Up` moves one
   back, and `Down` moves one forward.
-- The list is capped at 200 questions and drops a question that repeats the one before it.
+- The list is capped at 100 questions and drops a question that repeats the one before it.
 - The cursor lands at the start of an older question and at the end of a newer one, which is
   where the reader would type next in either direction.
 - `Down` past the newest question brings back the draft the walk started from, at its end.
@@ -157,6 +157,19 @@ sitting at the current index: a full history trimmed by a new question or a quic
 every index, and an untouched recalled question would otherwise look edited and overwrite the
 draft. A field cleared after a recall is written back empty, because the reader who erased the
 question meant the erasure.
+
+The same trim moves where the next press walks. The list keeps the newest 100 questions and drops
+the oldest on every new question or quick prompt, so a stored index points at a different
+question once the history is full. Before computing the next step, `recalled` in `src/history.ts`
+finds `recalledText` in the current list and rebases the index to that occurrence. With duplicate
+question text it picks the occurrence nearest the stored index, so the walk continues from the
+copy the reader was on. If the recalled text is no longer in the list, the press yields no step
+instead of guessing. `Up` from a recalled question therefore lands on the question before it in
+the trimmed list, `Down` lands on the next real question or restores the saved draft past the
+newest, and a shift of several entries lands on the right neighbour too. The draft rules stay as
+above: an untouched recalled question restores the saved draft, an edited one becomes the draft,
+and a cleared field stays empty. `test/history.test.ts` pins the 100-question cap with literal
+questions, one and several trims, duplicate text and a missing recalled entry.
 
 `Down` is cursor movement and nothing else. A press at the end of the last line with nothing left to
 recall leaves the cursor where it is, and the quick prompt list is opened by `Ctrl+Up` inside the
@@ -431,8 +444,16 @@ renderable in `internalBlockMode: "top-level"`, and its mock mouse.
   label, a fence gives its code without the fence, a list keeps its numbers and its nesting, and
   a table gives rows of cells. A reader who clicks a shell command gets the command, not the
   backticks around it. `src/pointer.ts` holds that, and `test/pointer.test.ts` holds it in place.
-- A rule and a blank row copy nothing, because a click on one is not a request for a line of
-  dashes.
+- Modern markdown block data carries an item's optional checked state, and `answerToken` carries
+  it onto the item token. A task item renders `[x] ` or `[ ] ` after its bullet or number, with
+  nested items keeping their indentation, so `- [x] done` copies as `- [x] done` and an ordered
+  task keeps both its number and its check mark. A plain item has no checked state and keeps its
+  old output; ordinary paragraphs, links, fences, lists and tables are unchanged.
+- Modern HTML blocks have empty display text, so a click on one showed the rail and copied
+  nothing. An HTML block now copies its trimmed display text, falling back to its trimmed raw
+  source when that is empty; a whitespace-only source copies nothing.
+- A rule, a blank row, a checkbox token and an empty block copy nothing, because a click on one
+  is not a request for a line of dashes.
 - The newest answer copies only after its reveal completes. The pointer rail still follows the
   partial block, but the copy guard returns no text until playback is done. Older answers are
   already complete and keep their normal copy behavior. The guard sits at the answer-copy
@@ -492,10 +513,17 @@ regressions.
 `session.generate` returns the finished text in one response, so the newest answer is written out
 on a timer rather than streamed. The reveal advances by grapheme cluster when `Intl.Segmenter` is
 available. The fallback uses code points, which keeps a UTF-16 surrogate pair whole. With Bun's
-segmenter, combining characters, emoji sequences and CJK text stay intact at every tick. The step
-is one grapheme until an answer passes ninety, and then one ninetieth of it, so the duration and
-sixteen millisecond cadence stay unchanged. The first chunk lands in the same tick the answer
-arrives.
+segmenter, combining characters, emoji sequences and CJK text stay intact at every tick. An answer
+of ninety graphemes or fewer reveals one grapheme per tick. A longer answer is distributed over
+exactly ninety tick positions: with `n` counting from one on the arrival tick, the visible boundary
+is `ceil(length * n / 90)` graphemes, capped at the full length, so the answer is whole at tick
+ninety. The old per-step size `ceil(length / 90)` made answers of 91 to 179 graphemes advance
+two at a time and finish in 46 to 90 ticks, and jumped at each multiple of ninety; the ceiling
+distribution holds the same sixteen millisecond cadence and ninety-tick duration across every
+length. The first chunk lands in the same tick the answer arrives.
+`test/playback.test.ts` pins one grapheme per tick at 5 and 90 graphemes, the boundary at 91, 100,
+179, 180, 181 and 900 graphemes across exactly ninety ticks, and the existing Unicode, trimming,
+once-only and release rules.
 
 Only the newest turn is written out again. The dialog memoizes the mapped turn collection, and
 only the newest answer reads the reveal signal. Older turns render from their stable answer
@@ -609,27 +637,54 @@ do not fit wait below under the footer's `↓ n below`.
 
 ## The footer row
 
-The four modes, the key table and the tier fitting live in `src/interaction.ts`. The footer
-measures the room the row has left and asks the table for its hints; the dialog builds its keymap
-from the same table, so a bind and the hint that names it are one entry and cannot drift apart.
+The four modes, the key table and the tier fitting live in `src/interaction.ts`, and the
+whole-row fitting lives in `src/footer.ts`. The footer measures the panel and asks for the copy
+label, hint tier and right notice that fit together; the dialog builds its keymap from the same
+table, so a bind and the hint that names it are one entry and cannot drift apart.
 The session command that opens the window binds the same `SESSION_OPEN_BIND` the list key uses,
 so the key named in the window and the key that opens it cannot part.
 `test/interaction.test.ts` holds the table and the fitting.
 
 One row, one job. While a clear waits for its second press the row is the question and nothing
-else, because a warning read beside four hints is not read at all.
+else, because a warning read beside four hints is not read at all. The warning itself is fitted
+whole: `clearLabel` in `src/footer.ts` uses the long wording
+`delete again to clear N questions · esc keeps them` when it fits with the footer padding, then
+the short `delete again to clear N`, then the minimal `delete again`. No wording is cut mid-word:
+at twenty cells the panel shows `delete again`, at thirty and forty-four the short wording, and
+at sixty and eighty-eight the long wording.
 
 The hints are fitted to the panel rather than abbreviated, because `pgup` is a word the reader
-has to decode. The panel's width is measured from the dialog's root box, the fixed parts of the
-row are taken off it, and the first tier that fits is drawn; the shortest tier names a single
-key, and a panel too narrow even for that gets no hint at all.
+has to decode. The whole composed row is fitted, not only the hints against the room left over:
+`footerRow` composes the padded copy label, the separated hints and the right notice with a
+three-cell gap between present parts, and returns a row no wider than the panel. The panel's
+width is measured from the dialog's root box. Hint tiers keep their existing priority and drop
+order, and the first tier that fits beside the full labels is drawn; the shortest tier names a
+single key, and a panel too narrow even for that gets no hint at all.
 
-A hint is never cut short. OpenTUI lays each text out at its own width, so a row that runs past
-its room does not clip, it overlaps: a phone-sized terminal gave the dialog about fifty cells,
-which leaves the footer twenty-six beside `nothing to copy`, while the two-hint tier needs
-forty-two. The screenshot that showed it read `nothing to page up/ scrolldele clear t`. That
-room arithmetic is in `src/footer.ts`; the tiers and their fitting are in `src/interaction.ts`,
-and `test/interaction.test.ts` holds both.
+When the full row does not fit, the whole-row fit gives way in a fixed order. Hints go first as
+before, then the full new-answer notice `↓ n new answers, click to read` compacts to
+`↓ n new`, which keeps the count, stays clickable and jumps to the end with the same highlight.
+The rows-below notice `↓ n below` is already compact for ordinary counts. At the twenty-cell
+supported width the right notice has thirteen cells after padding and the gap, so a count whose
+compact wording exceeds that budget drops the trailing word instead: `↓ 100000 below` becomes
+`↓ 100000` and `↓ 10000000 new` becomes `↓ 10000000`. The arrow and count stay, and the notice
+stays clickable. If the row still does not fit, the whole-thread copy label is omitted. Omitted
+labels reserve neither text nor gap width, so the remainder keeps its shape. A notice too long
+even alone is dropped rather than clipped. At eighty-eight cells the wide wording and hint tiers
+are unchanged; at sixty the copy label and full notice stay without hints; at forty-four and
+thirty the compact notice stands beside the copy label; at twenty the copy label is gone and the
+compact notice alone fits. The keyboard and command-palette whole-thread copy paths remain
+available when the label is omitted.
+
+A label or hint is never cut short. OpenTUI lays each text out at its own width, so a row that
+runs past its room does not clip, it overlaps: a phone-sized terminal gave the dialog about
+fifty cells, which leaves the footer twenty-six beside `nothing to copy`, while the two-hint
+tier needs forty-two. The screenshot that showed it read `nothing to page up/ scrolldele clear t`.
+That arithmetic is in `src/footer.ts`; the tiers and their fitting are in `src/interaction.ts`,
+and `test/interaction.test.ts` holds both. Its width cases at 20, 30, 44, 60 and 88 cells run
+every mode and both copy labels with full, compact and rows-below notices, assert the composed
+row never exceeds the panel, assert omitted labels add no gap, pin the clear-warning wording at
+each width, and cover large counts at the compact-notice boundary.
 
 A hint earns its cells only when the reader cannot reach the key by habit. The wheel is the mouse,
 `PageUp` and `PageDown` turn a page in every pane a terminal draws, `Enter` sends a line in the
@@ -651,10 +706,13 @@ is active, the field is empty and the quick list is closed, so the key stays a f
 otherwise, and only while the thread holds a turn, because `Delete` on an empty thread does
 nothing. `enter queues` is the one version of the send worth saying: while a question is out the
 press does not send, it queues the next one behind the answer that is arriving, and that is a fact
-about the state rather than about the key.
-`enter retry` names the recovery action while a failed queue is paused and the composer is
-empty. The row gives up the clear first, then the jump, then the list, while retry stays
-beside the remaining hints until only the jump fits.
+about the state rather than about the key. It is live only while a question is out, the composer
+holds text and the quick prompt list is closed. While the list is open `Enter` chooses the picked
+quick prompt, so the row does not claim a queue and the queue hint disappears; closing the list
+brings it back. The composer's own submit still queues as before when the list is closed.
+`enter retry` names the recovery action while a failed queue is paused and the composer is empty.
+The row gives up the clear first, then the jump, then the list, while retry stays beside the
+remaining hints until only the jump fits.
 
 `ctrl+shift+c copy thread` gives the whole-thread copy a keyboard path when the mouse is disabled.
 The same table entry appears in the command palette as "Copy the whole side thread". The host's
@@ -695,8 +753,9 @@ would name the ask under an empty field.
 
 A reader parked above the newest answer is told what arrived below and offered the way down,
 because `stickyScroll` follows new content only from the bottom and the transcript deliberately
-does not move for them. Reading by hand clears the notice, so the footer never nags a reader who
-has already found the answer themselves.
+does not move for them. The notice stays clickable in both full and compact form, and a click
+jumps to the end. Reading by hand clears the notice, so the footer never nags a reader who has
+already found the answer themselves.
 
 ## The queue behind the window
 
@@ -809,6 +868,13 @@ session's own reasoning. Writes to storage are serialized and update the in-memo
 after they succeed, so a rejected write leaves the previous setting in both places and concurrent
 toggles land on disk in the order they were asked.
 
+A rejected initial storage read does not fail plugin setup. The server catches the rejection and
+starts with reasoning off, so the `/btw` command, the badge, the generate hook and the RPC still
+register, ordinary session generation stays untouched and side questions are handled with
+reasoning off. A later RPC write still persists to storage and updates the in-memory value, so
+the plugin recovers without a host restart; a rejected write keeps the previous setting and the
+next write succeeds.
+
 The two halves meet at `src/contract.ts`, a third package export that both import. Its `get`
 takes an empty object and its `set` takes `{ enabled: boolean }`, and both shapes set
 `additionalProperties: false`, so a field added on one side fails the typecheck on the other
@@ -868,6 +934,15 @@ holds the rows:
 - Venice models send `reasoning: { enabled: false }`, the flag in `venice-chat`.
 - Bedrock sends `thinking: { type: "disabled" }` for a Claude model that has a thinking block,
   because `bedrock-converse` says that value applies to Claude models alone.
+
+The Claude matcher accepts both naming orders the providers use. Anthropic and Bedrock name Claude
+3.7 with the version before the family, as in `claude-3-7-sonnet-20250219` and the Bedrock id
+`anthropic.claude-3-7-sonnet-20250219-v1:0`, while Claude 4 and later name the family before the
+version. Both orders are recognized for Anthropic and Bedrock, with either `-` or `.` in the
+version, and both resolve to the disabled-thinking option above. Claude 3.7 is the oldest
+supported Claude: older models such as Claude 3.5 have no thinking switch and stay unsupported so
+the plugin never sends an option they reject. Claude 4 and later ids and Anthropic-compatible
+endpoints keep their existing behavior and payloads.
 
 The family comes from the model's package first and from the provider id second, because a
 gateway serves another vendor's model under its own id. A Claude model reached through the
@@ -933,33 +1008,50 @@ The toggle is a mouse up on the cell, the click the host sends. No key is bound,
 the window could take already means something to the composer or to the session, and a setting a
 reader changes once does not deserve one. The label is drawn only while the cell fits.
 
-The adapter reads the value at send time. `sendNext` in `src/thread.ts` calls the `reasoning`
-accessor once per outgoing batch, after the pending questions are joined, so a question asked
-before a flip and sent after it goes out with the new value, and a batch asked together goes
-out with one value because it is one request. A retry goes through the same call, so it obeys
-the value current when it is retried. A request already in flight keeps the value it was sent
-with, because the server read the stored setting when the request arrived and applied the option
-to that request alone.
+The thread contract carries no reasoning value. `sendNext` in `src/thread.ts` calls the `generate`
+adapter with the session id, prompt and abort signal alone, and the terminal adapter in
+`src/tui.tsx` awaits `reasoningSettings.prepare()` before it calls
+`context.client.session.generate`. The server hook then reads its stored setting when the
+request arrives. Preparing the setting is therefore the one ordering seam: a question asked
+before a flip and sent after it waits for the pending write before it goes out, so the server
+applies the stored value the reader chose, and a request already in flight keeps the value the
+server read when it arrived. Removing the unused boolean argument and `reasoning` accessor from
+the thread adapter, and the thread tests that only asserted the ignored value, leaves queue
+ordering, batch numbering, failure handling and the controller's prepare tests as the checks
+that matter.
 
 The terminal side owns the loading, writing and rollback order in one pure controller,
 `src/reasoning-settings.ts`, with RPC read and write injected as adapters and
-`test/reasoning-settings.test.ts` holding the rules. The controller loads the stored setting
-once, reports changes through the header signal, toggles optimistically and serializes writes,
-and prepares each generation. Each toggle carries the next sequence number, and only a write
-that still carries the latest number changes the header; a superseded write updates the
-confirmed value alone. No clock is needed, because writes run in order and the sequence number
-alone decides which toggle is still the reader's latest. Preparing a generation waits for the
-initial load to finish before writing or reporting the effective value, and waits for any
-pending write to settle before `session.generate` is called, so the server's stored setting is
-the value the request was prepared with. A question asked immediately after startup therefore
-waits for the stored setting instead of a default off, and a click followed in the same tick by
-a send finishes its write before the request goes out. The default off is never persisted over
-an unknown stored setting without a reader toggle, so a fast question cannot rewrite a stored
-"reasoning as is". A toggle made before the load completes marks the setting as user-chosen, so
-the late load response cannot overwrite the header or the value. Writes run in the order the
-toggles were made so the last toggle wins, and a rejected write rolls the header back to the
-last confirmed setting and leaves the write chain usable for the next toggle. The server hook,
-storage key and RPC contract stay unchanged.
+`test/reasoning-settings.test.ts` holding the rules. The controller starts one initial read of
+the stored setting, reports changes through the header signal, toggles optimistically and
+serializes writes, and prepares each generation. A failed initial read does not mark the setting
+as confirmed off and does not announce a false value: the value stays unknown, and the load
+remains retryable with at most one read attempt in flight at a time. Each toggle carries the next
+sequence number, and only a write that still carries the latest number changes the header; a
+superseded write updates the confirmed value alone. No clock is needed, because writes run in
+order and the sequence number alone decides which toggle is still the reader's latest.
+Preparing a generation waits for a read in flight, and when the value is still unknown after a
+failed read it re-reads before writing or reporting the effective value. A successful retry marks
+the setting known and updates the confirmed and displayed value, unless the reader has already
+toggled. If the retry keeps failing, prepare proceeds with the current displayed value and does
+not write storage, so the server keeps applying its own stored preference and the queue does not
+hang. A toggle while the value is unknown after a failed read also retries the read first; a
+successful retry flips that stored value, while an explicit toggle after failed retries still
+writes the chosen value so the reader can recover control when reads stay broken. A successful write marks the setting known
+too. Preparing a generation then waits for any pending write to settle before `session.generate`
+is called, so the server's stored setting is the value the request was prepared with. A question
+asked immediately after startup therefore waits for the stored setting instead of a default off,
+and a click followed in the same tick by a send finishes its write before the request goes out.
+The default off is never persisted over an unknown stored setting without a reader toggle, so a
+fast question cannot rewrite a stored "reasoning as is". A toggle made before the load completes
+marks the setting as user-chosen, so the late load response cannot overwrite the header or the
+value. Writes run in the order the toggles were made so the last toggle wins, and a rejected
+write rolls the header back to the last confirmed setting and leaves the write chain usable for
+the next toggle. `test/reasoning-settings.test.ts` covers rejected read then successful retry
+before prepare and before toggle, a retry that keeps failing letting prepare proceed without a
+write, an explicit toggle while unknown writing the chosen value, rollback after a rejected write
+while unknown, and the existing load-order, concurrent-toggle and rejected-write cases. The
+server hook, storage key and RPC contract stay unchanged.
 
 `src/reasoning.ts` carries no comment. Each row's reason is above, beside the protocol schema
 that declares the option, and a comment in the module would be a second copy of that fact.
@@ -986,9 +1078,13 @@ On modern hosts, `MarkdownRenderable.blocks` is an array of `{ kind, renderable 
 document order. The array position is the block index used by `renderBlock`, so the adapter filters
 its tracked token and renderable pairs by position. Each release-smoke consumer also runs
 `test/fixtures/markdown-pointer.ts` with its installed OpenTUI. The probe renders a completed answer
-through `Turn`, moves the pointer over a block and clicks it. It requires both the pointer rail and
-the copied block text, which checks the legacy and modern renderer paths against their actual host
-versions.
+through `Turn` whose fixed answer carries a paragraph, a task list with a checked and an unchecked
+item, and an HTML block, then moves the pointer over each block and clicks it. Before each block
+the pointer is moved away and the rail count is required to return to its baseline, then the
+rail is required to add exactly that block's height; each block's assertion therefore cannot pass
+on a rail left by the previous block. It requires the exact copied text for all three, which
+checks the legacy and modern renderer paths and the task and HTML conversion against their actual
+host versions.
 
 ## Install notes
 
@@ -1071,15 +1167,20 @@ that it still loads.
 ## Verification
 
 The pure modules are covered by tests, and they are the primary seam: the prompt the thread
-travels in, Unicode playback and cleanup, the answer-copy guard, quick-list geometry and scrolling,
+travels in, Unicode playback and the 90-tick pacing at the 90, 180 and longer boundaries, the
+answer-copy guard with HTML fallback and task-list markers, quick-list geometry and scrolling,
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
-session, the clear-confirmation state machine, the reasoning resolution, the reasoning settings
-controller and model naming, and the footer's fitting arithmetic. `test/index.test.ts`
-drives the server entrypoint with a fake host and holds the reduced server handoff, including a
-catalogue that exists only at the session's location, a rejected location catalogue falling back
-to the default one, and a present location catalogue that lacks the model not falling back.
-`bun run check` typechecks, runs the suite and builds the package. The fixed long-thread benchmark
-is recorded under "The long-thread benchmark".
+session, the recall walk with the 100-question cap and index rebasing after trims, the
+clear-confirmation state machine, the reasoning resolution including Claude 3.7 ids in both naming
+orders, the reasoning settings controller with its retryable initial read, and the footer's
+whole-row fitting across narrow and wide panels including the compact notice, omitted copy label,
+minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
+with a fake host and holds the reduced server handoff, including a catalogue that exists only at
+the session's location, a rejected location catalogue falling back to the default one, a present
+location catalogue that lacks the model not falling back, and a rejected initial storage read
+leaving the RPC, hook and later writes working with reasoning off. `bun run check` typechecks,
+runs the suite and builds the package. The fixed long-thread benchmark is recorded under "The
+long-thread benchmark".
 
 The packaging is verified by `bun run release:smoke`. The command packs a clean source archive,
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a
@@ -1098,7 +1199,10 @@ and from `Ctrl+Up`, closes it during an answer and confirms it returns when the 
 the reader stays in that session and stays closed when the reader moved away, toggles reasoning in
 the header, and confirms the command palette no longer lists a reasoning action. The manual pass
 covers a narrow terminal, a short terminal with a six-row composer and a configuration with the
-mouse disabled. The short-terminal pass also checks that resizing below fifteen rows closes an
+mouse disabled. On a narrow terminal it also checks a long new-answer notice and the copy label,
+each clear-confirmation wording, the footer while the quick prompt list is open over a filled
+composer during an active answer, and click copy of a task list and an HTML block in the live
+window. The short-terminal pass also checks that resizing below fifteen rows closes an
 open window through its normal close path, keeps the draft and thread for reopening from the
 badge and `Ctrl+Up` once the terminal grows back, and that focus returns to the composer after
 `Esc`, a quick-pick click or `Enter`, the header marker closing the list, `Ctrl+Up`/`Ctrl+Down`,

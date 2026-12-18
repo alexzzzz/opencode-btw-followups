@@ -23,13 +23,27 @@ describe("remembered", () => {
     expect(remembered([], "  why  ")).toEqual(["why"])
   })
 
-  test("the oldest question goes once the list is full", () => {
-    const full = Array.from({ length: HISTORY_LIMIT }, (_, index) => `q${index}`)
+  test("the oldest question goes once the list holds 100 questions", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
     const after = remembered(full, "newest")
 
-    expect(after).toHaveLength(HISTORY_LIMIT)
+    expect(after).toHaveLength(100)
     expect(after[0]).toBe("q1")
     expect(after.at(-1)).toBe("newest")
+  })
+
+  test("literal questions keep the 100-question cap after several additions", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
+    const at99 = remembered(full.slice(0, 99), "q99")
+    const trimmedOnce = remembered(at99, "q100")
+    const trimmedThrice = remembered(remembered(trimmedOnce, "q101"), "q102")
+
+    expect(at99).toEqual(full)
+    expect(trimmedOnce).toHaveLength(100)
+    expect(trimmedOnce[0]).toBe("q1")
+    expect(trimmedThrice).toHaveLength(100)
+    expect(trimmedThrice[0]).toBe("q3")
+    expect(trimmedThrice.at(-1)).toBe("q102")
   })
 
   test("the list it is given is left alone", () => {
@@ -198,5 +212,89 @@ describe("recalled", () => {
     expect(items).toEqual(["one", "two"])
     expect(browse).toEqual({ index: 1, draft: "typed", recalledText: "two" })
     expect(move?.browse).not.toBe(browse)
+  })
+
+  test("after one trim up walks to the question before the recalled one", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
+    const newest = recalled(full, NOT_BROWSING, -1, "", 0)!
+    const afterTrim = remembered(full, "a quick prompt")
+
+    const move = recalled(afterTrim, newest.browse, -1, newest.text, 0)
+
+    expect(move?.text).toBe("q98")
+    expect(move?.browse.index).toBe(97)
+    expect(move?.browse.recalledText).toBe("q98")
+  })
+
+  test("after one trim down walks to the next real question", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
+    const browse = { index: 50, draft: "draft", recalledText: "q50" }
+    const afterTrim = remembered(full, "a quick prompt")
+
+    const move = recalled(afterTrim, browse, 1, "q50", 3)
+
+    expect(move?.text).toBe("q51")
+    expect(move?.browse.index).toBe(50)
+    expect(move?.browse.recalledText).toBe("q51")
+    expect(move?.cursor).toBe("q51".length)
+  })
+
+  test("after one trim down past the newest question restores the draft", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
+    const newest = recalled(full, NOT_BROWSING, -1, "half a thought", 0)!
+    const afterTrim = remembered(full, "a quick prompt")
+    const next = recalled(afterTrim, newest.browse, 1, newest.text, newest.text.length)!
+    const draft = recalled(afterTrim, next.browse, 1, next.text, next.text.length)
+
+    expect(next.text).toBe("a quick prompt")
+    expect(next.browse.index).toBe(99)
+    expect(draft).toEqual({
+      browse: { index: null, draft: "half a thought", recalledText: "" },
+      text: "half a thought",
+      cursor: "half a thought".length,
+    })
+  })
+
+  test("after several trims up and down still walk the questions around the recalled one", () => {
+    const full = Array.from({ length: 100 }, (_, index) => `q${index}`)
+    const browse = { index: 50, draft: "draft", recalledText: "q50" }
+    let trimmed: readonly string[] = full
+    for (const question of ["n1", "n2", "n3"]) trimmed = remembered(trimmed, question)
+
+    const up = recalled(trimmed, browse, -1, "q50", 0)
+    const down = recalled(trimmed, browse, 1, "q50", 3)
+
+    expect(up?.text).toBe("q49")
+    expect(up?.browse.index).toBe(46)
+    expect(down?.text).toBe("q51")
+    expect(down?.browse.index).toBe(48)
+  })
+
+  test("duplicate question text continues from the occurrence nearest the recalled position", () => {
+    const items = ["x", "dup", "y", "dup", "z"]
+    const browse = { index: 4, draft: "", recalledText: "dup" }
+
+    const up = recalled(items, browse, -1, "dup", 0)
+    const down = recalled(items, browse, 1, "dup", 3)
+
+    expect(up?.text).toBe("y")
+    expect(up?.browse.index).toBe(2)
+    expect(down?.text).toBe("z")
+    expect(down?.browse.index).toBe(4)
+  })
+
+  test("duplicate question text at the stored position stays there", () => {
+    const items = ["dup", "a", "dup", "b", "dup"]
+    const browse = { index: 2, draft: "", recalledText: "dup" }
+
+    expect(recalled(items, browse, -1, "dup", 0)?.text).toBe("a")
+    expect(recalled(items, browse, 1, "dup", 3)?.text).toBe("b")
+  })
+
+  test("a recalled question missing from the history yields no step", () => {
+    const browse = { index: 1, draft: "draft", recalledText: "gone" }
+
+    expect(recalled(["one", "two", "three"], browse, -1, "gone", 0)).toBeUndefined()
+    expect(recalled(["one", "two", "three"], browse, 1, "gone", "gone".length)).toBeUndefined()
   })
 })

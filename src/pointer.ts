@@ -6,6 +6,7 @@ export type AnswerToken = {
   readonly text?: string
   readonly ordered?: boolean
   readonly start?: number | ""
+  readonly checked?: boolean
   readonly items?: readonly AnswerToken[]
   readonly tokens?: readonly AnswerToken[]
   readonly header?: readonly AnswerToken[]
@@ -19,6 +20,7 @@ export type AnswerBlock = {
   readonly children: readonly AnswerBlock[]
   readonly ordered?: boolean
   readonly start?: number
+  readonly checked?: boolean
 }
 
 export const answerToken = (block: AnswerBlock): AnswerToken => {
@@ -34,7 +36,13 @@ export const answerToken = (block: AnswerBlock): AnswerToken => {
         ...(block.start === undefined ? {} : { start: block.start }),
       }
     case "item":
-      return { type: "list_item", raw: block.raw, text: block.text, tokens: children }
+      return {
+        type: "list_item",
+        raw: block.raw,
+        text: block.text,
+        tokens: children,
+        ...(block.checked === undefined ? {} : { checked: block.checked }),
+      }
     case "table": {
       const rows = block.children.map((row) => row.children.map(answerToken))
       const [header, ...body] = rows
@@ -109,12 +117,14 @@ const indented = (text: string, pad: string) =>
     .map((line, index) => (index === 0 || line === "" ? line : pad + line))
     .join("\n")
 
-const itemText = (item: AnswerToken, marker: string) =>
-  indented(textOf(item.tokens, "\n"), " ".repeat(marker.length))
+const itemText = (item: AnswerToken, marker: string) => {
+  const checkbox = item.checked === undefined ? "" : item.checked ? "[x] " : "[ ] "
+  return indented(textOf(item.tokens, "\n"), " ".repeat(marker.length))
     .split("\n")
-    .map((line, index) => (index === 0 ? marker + line : line))
+    .map((line, index) => (index === 0 ? marker + checkbox + line : line))
     .join("\n")
     .trimEnd()
+}
 
 const listText = (list: AnswerToken) => {
   const start = typeof list.start === "number" ? list.start : 1
@@ -140,10 +150,12 @@ const blockText = (token: AnswerToken): string | undefined => {
   switch (token.type) {
     case "space":
     case "hr":
+    case "checkbox":
       return undefined
     case "code":
-    case "html":
       return token.text?.trim() || undefined
+    case "html":
+      return token.text?.trim() || token.raw?.trim() || undefined
     case "paragraph":
     case "heading":
       return inlineOf(token.tokens).trim() || token.text?.trim() || undefined

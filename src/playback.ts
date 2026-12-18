@@ -16,9 +16,10 @@ const REVEAL_MS = 16
 
 const TICKS_PER_REVEAL = 90
 
-const step = (length: number) => Math.max(1, Math.ceil(length / TICKS_PER_REVEAL))
-
-const firstChunk = (length: number) => Math.min(step(length), length)
+const visibleAt = (length: number, tick: number) =>
+  length <= TICKS_PER_REVEAL
+    ? Math.min(tick, length)
+    : Math.min(Math.ceil((length * tick) / TICKS_PER_REVEAL), length)
 
 const unitsOf = (answer: string): readonly string[] => {
   if (typeof Intl.Segmenter !== "function") return Array.from(answer)
@@ -51,6 +52,7 @@ export const createAnswerPlayback = (
   let raw = ""
   let visible = ""
   let shown = 0
+  let tick = 0
   let playing: PlayableTurn | undefined
   let cancel: (() => void) | undefined
 
@@ -68,6 +70,7 @@ export const createAnswerPlayback = (
       raw = ""
       visible = ""
       shown = 0
+      tick = 0
       return
     }
     if (playing === last) return
@@ -75,14 +78,16 @@ export const createAnswerPlayback = (
     playing = last
     const answer = last.answer
     units = unitsOf(answer)
-    shown = firstChunk(units.length)
+    tick = 1
+    shown = visibleAt(units.length, tick)
     if (played.has(last)) shown = units.length
     raw = units.slice(0, shown).join("")
     visible = raw.trimEnd()
     if (shown >= units.length) return
     played.add(last)
     cancel = timer.every(REVEAL_MS, () => {
-      const next = Math.min(shown + step(units.length), units.length)
+      tick += 1
+      const next = visibleAt(units.length, tick)
       raw += units.slice(shown, next).join("")
       shown = next
       visible = raw.trimEnd()
