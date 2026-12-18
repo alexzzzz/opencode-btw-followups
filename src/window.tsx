@@ -90,7 +90,9 @@ const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
 
 const CONFIRM_MS = 4000
 
-const REPEAT_GAP_MS = 300
+const REPEAT_GAP_MS = 100
+
+const HOLD_WATCH_MS = 150
 
 function modelName(data: Plugin.Context["data"], sessionID: string) {
   const info = data.session.get(sessionID)
@@ -118,27 +120,41 @@ function useSpinnerFrame(running: () => boolean = () => true) {
 
 function useClearConfirm(count: () => number, clear: () => void) {
   const [armed, setArmed] = createSignal(false)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let armedAt = 0
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined
+  let holdTimer: ReturnType<typeof setTimeout> | undefined
+  let lastPress = 0
 
   const disarm = () => {
-    clearTimeout(timer)
-    timer = undefined
+    clearTimeout(confirmTimer)
+    confirmTimer = undefined
+    clearTimeout(holdTimer)
+    holdTimer = undefined
     setArmed(false)
   }
 
   const press = () => {
     if (count() === 0) return
     const now = Date.now()
-    if (now - armedAt < REPEAT_GAP_MS) return
-    armedAt = now
-    if (!armed()) {
-      setArmed(true)
-      timer = setTimeout(disarm, CONFIRM_MS)
+    if (holdTimer !== undefined) {
+      disarm()
+      lastPress = now
       return
     }
-    disarm()
-    clear()
+    if (now - lastPress < REPEAT_GAP_MS) {
+      lastPress = now
+      return
+    }
+    lastPress = now
+    if (!armed()) {
+      setArmed(true)
+      confirmTimer = setTimeout(disarm, CONFIRM_MS)
+      return
+    }
+    holdTimer = setTimeout(() => {
+      holdTimer = undefined
+      disarm()
+      clear()
+    }, HOLD_WATCH_MS)
   }
 
   onCleanup(disarm)
