@@ -724,7 +724,9 @@ process, so it holds the value while the host runs, and `context.storage` keeps 
 because it is a choice about what a side answer may cost, and a reader who made that choice
 does not want it back on in the next session. A missing or malformed stored value reads as off, so
 a fresh install starts at the cheapest answer its model allows and the reader opts in to the
-session's own reasoning.
+session's own reasoning. Writes to storage are serialized and update the in-memory value only
+after they succeed, so a rejected write leaves the previous setting in both places and concurrent
+toggles land on disk in the order they were asked.
 
 The two halves meet at `src/contract.ts`, a third package export that both import. Its `get`
 takes an empty object and its `set` takes `{ enabled: boolean }`, and both shapes set

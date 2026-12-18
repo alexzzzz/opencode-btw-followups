@@ -65,19 +65,35 @@ type SessionHost = {
   readonly fails?: boolean
 }
 
+type RpcHandlers = {
+  get: (input: Record<string, never>) => Promise<{ enabled: boolean }>
+  set: (input: { enabled: boolean }) => Promise<{ enabled: boolean }>
+}
+
+type Probe = {
+  rpc?: RpcHandlers
+  storageSet?: (value: unknown) => Promise<void>
+}
+
 const setup = async (
   stored: unknown,
   catalogue: readonly ReasoningModel[],
   host?: SessionHost,
+  probe?: Probe,
 ) => {
   let hook: GenerateHook | undefined
   const context = {
     storage: {
       get: async () => stored,
-      set: async () => {},
+      set: async (_key: unknown, value: unknown) => {
+        await probe?.storageSet?.(value)
+      },
     },
     rpc: {
-      register: async () => ({ dispose: async () => {} }),
+      register: async (_contract: unknown, handlers: RpcHandlers) => {
+        if (probe) probe.rpc = handlers
+        return { dispose: async () => {} }
+      },
     },
     session: {
       get: async () => {
@@ -205,5 +221,71 @@ describe("the generate hook applies side-question reasoning", () => {
     expect(
       await optionsAfter(hook, { model: ref("not-listed"), messages: [sideQuestion()] }),
     ).toEqual({ temperature: 0.2 })
+  })
+})
+
+describe("the reasoning setting RPC", () => {
+  test("a rejected storage write keeps the previous setting and the next write succeeds", async () => {
+    const written: unknown[] = []
+    let fail = true
+    const probe: Probe = {
+      storageSet: async (value) => {
+        if (fail) {
+          fail = false
+          throw new Error("disk full")
+        }
+        written.push(value)
+      },
+    }
+    await setup(reasoningOff, [], undefined, probe)
+    const rpc = probe.rpc!
+    await expect(rpc.set({ enabled: true })).rejects.toThrow("disk full")
+    expect(await rpc.get({})).toEqual(reasoningOff)
+    expect(written).toEqual([])
+    expect(await rpc.set({ enabled: true })).toEqual(reasoningOn)
+    expect(await rpc.get({})).toEqual(reasoningOn)
+    expect(written).toEqual([reasoningOn])
+  })
+
+  test("the setting changes in memory only after the storage write completes", async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const written: unknown[] = []
+    const probe: Probe = {
+      storageSet: async (value) => {
+        written.push(value)
+        await gate
+      },
+    }
+    await setup(reasoningOff, [], undefined, probe)
+    const rpc = probe.rpc!
+    const pending = rpc.set({ enabled: true })
+    await Promise.resolve()
+    expect(await rpc.get({})).toEqual(reasoningOff)
+    expect(written).toEqual([reasoningOn])
+    release()
+    expect(await pending).toEqual(reasoningOn)
+    expect(await rpc.get({})).toEqual(reasoningOn)
+  })
+
+  test("concurrent toggles write in order so the last one wins", async () => {
+    const written: unknown[] = []
+    let calls = 0
+    const probe: Probe = {
+      storageSet: async (value) => {
+        calls += 1
+        if (calls === 1) await new Promise((resolve) => setTimeout(resolve, 20))
+        written.push(value)
+      },
+    }
+    await setup(reasoningOff, [], undefined, probe)
+    const rpc = probe.rpc!
+    const first = rpc.set({ enabled: true })
+    const second = rpc.set({ enabled: false })
+    expect(await Promise.all([first, second])).toEqual([reasoningOn, reasoningOff])
+    expect(written).toEqual([reasoningOn, reasoningOff])
+    expect(await rpc.get({})).toEqual(reasoningOff)
   })
 })
