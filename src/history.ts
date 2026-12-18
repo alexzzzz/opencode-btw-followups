@@ -26,6 +26,21 @@ export const draftOnClose = (browse: Browse, text: string): string => {
   return browse.recalledText === text ? browse.draft : text
 }
 
+const rebased = (items: readonly string[], browse: Browse): number | undefined => {
+  if (browse.index === null) return undefined
+  let found: number | undefined
+  let nearest = Infinity
+  for (let index = 0; index < items.length; index++) {
+    if (items[index] !== browse.recalledText) continue
+    const gap = Math.abs(index - browse.index)
+    if (gap < nearest) {
+      found = index
+      nearest = gap
+    }
+  }
+  return found
+}
+
 export const recalled = (
   items: readonly string[],
   browse: Browse,
@@ -42,7 +57,9 @@ export const recalled = (
     const question = items[index]!
     return { browse: { index, draft: text, recalledText: question }, text: question, cursor: 0 }
   }
-  const index = browse.index + direction
+  const base = rebased(items, browse)
+  if (base === undefined) return undefined
+  const index = base + direction
   if (index < 0) return undefined
   if (index >= items.length) {
     return {
