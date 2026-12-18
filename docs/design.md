@@ -80,7 +80,7 @@ One press would therefore sit one careless keystroke away from throwing away a c
 that cannot be recovered, so the drop waits for a second press within four seconds and the
 footer carries the warning while it waits. `src/confirm.ts` is a pure state machine behind the
 warning, with the clock and one-shot timers injected, and `test/confirm.test.ts` holds its
-transitions.
+transitions, including every module-level disarm path.
 
 Autorepeat must not confirm the warning it just armed. A press the host marks as a repeat with
 `eventType: "repeat"` or `repeated` is ignored. Under the kitty protocol a release event can
@@ -237,15 +237,18 @@ and against `@opentui/core` 0.5.14 and 0.6.6.
 
 The layout arithmetic in `src/layout.ts` owns the pure fit predicate
 `windowFits(terminalRows, composerRows)`. It keeps the 15-row opening threshold, so 12, 13 and 14
-rows report no room for an open window, including with a six-row composer, and it requires
-transcript room beside the current composer because the panel's chrome, composer and at least one
-transcript row have to sit inside the terminal. Fifteen rows fit with a one-row composer, and the
-six-row composer at that minimum still leaves one transcript row. `test/layout.test.ts` holds the
-below-minimum and boundary cases beside the panel-height tests.
+rows report no room for an open window, including with a six-row composer, and it gives a closed
+window its own room rule instead of borrowing the quick list's `listTranscriptRoom`: the panel's
+chrome, the current composer and at least one transcript row have to fit inside the terminal.
+Fifteen rows fit with a one-row composer, and the six-row composer at that minimum still leaves
+one transcript row because the composer caps at six rows; the predicate still carries the
+composer term, and a test pins a taller composer leaving no room. `test/layout.test.ts` holds the
+below-minimum, boundary and composer cases beside the panel-height tests.
 
-An open window checks the predicate whenever the terminal rows or its composer height change.
-When it reports no room, the dialog closes through the same `props.close` path as the close
-button and `Ctrl+Down`, so the existing cleanup writes the draft and reading place and the
+`showWindow` and the dialog use the same `windowFits` rule: opening checks it with the empty
+one-row composer, and an open window checks it whenever the terminal rows or its composer height
+change. When it reports no room, the dialog closes through the same `props.close` path as the
+close button and `Ctrl+Down`, so the existing cleanup writes the draft and reading place and the
 thread, failure, pending queue and in-flight request stay in their session. The opening threshold
 itself stays unchanged, and a window closed by a short terminal reopens from the badge,
 `Ctrl+Up`, `/btw` or an answer raise once the terminal fits again.
@@ -728,9 +731,12 @@ cells give way is under "Reasoning in a side answer", beside the reasoning cell 
 The header names the model that will answer, read from the session the window belongs to,
 because `session.generate` is answered by that session's model and the prompt's own selection
 follows the route the reader may have walked away from. The displayed name and the reasoning
-resolution share one located model lookup. A catalogue entry selected from the session's location
-list, or from the default list when the location lookup fails or is absent, supplies the name; a
-model the catalogue does not know falls back to the session's model id for display only.
+resolution share one located model lookup, adapted from the host data for both entrypoints in
+`src/session-model.ts`. A catalogue entry selected from the session's location list, or from the
+default list when the session lookup fails or returns no location, or when the location catalogue
+lookup fails or returns no list, supplies the name; a present location list that lacks the model
+is not replaced by the default list, and a model the catalogue does not know falls back to the
+session's model id for display only.
 
 A failed request keeps its title, message and question in the transcript. The `retry question`
 label and `Enter retry` in the footer are enabled only while the queue is paused and the composer
@@ -746,12 +752,15 @@ click on it flips the setting. `src/reasoning.ts` decides what a request carries
 
 The header asks about the same full model entry the server hook reads, resolved from the window's
 session: `data.session.get(sessionID)?.model` names the model and
-`data.location.model.list(location)` carries its package and compatibility. The server hook
-resolves the session's location with `session.get` before it reads the catalogue, and falls back to
-the default catalogue only when that lookup fails, so the header and the hook read the same entry.
-A present session-location list that lacks the model does not fall back to the default list, while
-a failed or absent location lookup does. The reasoning resolver uses only that located catalogue
-entry, never a compact model ref: a model the catalogue does not know has no reasoning entry, so
+`data.location.model.list(location)` carries its package and compatibility. Both halves resolve
+that entry with the same located-model rule. They read the session's location first. A missing or
+failed session lookup uses the default catalogue, and a location catalogue lookup that rejects or
+returns no list also falls back to the default catalogue. A present session-location list that
+lacks the model does not fall back to the default list, so the located entry is missing and the
+model is unsupported. The server hook resolves the session's location with `session.get` before it
+reads the catalogue with `model.list`, applies the same fallback, and reads the same entry as the
+header. The reasoning resolver uses only that located catalogue entry, never a compact model ref:
+a model the catalogue does not know has no reasoning entry, so
 the header reads `reasoning n/a` whatever the setting and the toggle does nothing, and the server
 hook likewise applies no option when the entry is missing. The displayed model name shares the
 same lookup and falls back to the session's model id on a catalogue miss for display only.
@@ -1018,8 +1027,10 @@ the height arithmetic that keeps the panel on the terminal, the store that keeps
 session, the clear-confirmation state machine, the reasoning resolution and model naming, and the
 footer's fitting arithmetic. `test/index.test.ts`
 drives the server entrypoint with a fake host and holds the reduced server handoff, including a
-catalogue that exists only at the session's location. `bun run check` typechecks, runs the suite and
-builds the package. The fixed long-thread benchmark is recorded under "The long-thread benchmark".
+catalogue that exists only at the session's location, a rejected location catalogue falling back
+to the default one, and a present location catalogue that lacks the model not falling back.
+`bun run check` typechecks, runs the suite and builds the package. The fixed long-thread benchmark
+is recorded under "The long-thread benchmark".
 
 The packaging is verified by `bun run release:smoke`. The command packs a clean source archive,
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a
@@ -1031,18 +1042,21 @@ The TUI half is verified by hand: rendering, scrolling, the composer, the spinne
 and its wrap and scroll behavior, a quick question asked by a click, a click on a completed answer
 block, a click held off during a reveal, whole-thread copying by keyboard and mouse, a selection
 release over `copy thread`, switching sessions with a window up, the line between two exchanges,
-the markdown of a finished answer and the same answer after reopening, and the two presses that
-clear a thread. The window pass also opens the window from the command, from the badge and from
-`Ctrl+Up`, closes it during an answer and confirms it returns when the answer lands while the reader
-stays in that session and stays closed when the reader moved away, toggles reasoning in the header,
-and confirms the command palette no longer lists a reasoning action. The manual pass covers a narrow
-terminal, a short terminal with a six-row composer and a configuration with the mouse disabled.
-The short-terminal pass also checks that resizing below fifteen rows closes an open window through
-its normal close path, keeps the draft and thread for reopening from the badge and `Ctrl+Up` once
-the terminal grows back, and that focus returns to the composer after `Esc`, a quick-pick click or
-`Enter`, and the header marker closing the list.
+the markdown of a finished answer and the same answer after reopening, slow and repeated `Delete`
+on a raw terminal and a release-capable terminal, deliberate double-press clearing, and clearing
+during an answer reveal. The window pass also opens the window from the command, from the badge
+and from `Ctrl+Up`, closes it during an answer and confirms it returns when the answer lands while
+the reader stays in that session and stays closed when the reader moved away, toggles reasoning in
+the header, and confirms the command palette no longer lists a reasoning action. The manual pass
+covers a narrow terminal, a short terminal with a six-row composer and a configuration with the
+mouse disabled. The short-terminal pass also checks that resizing below fifteen rows closes an
+open window through its normal close path, keeps the draft and thread for reopening from the
+badge and `Ctrl+Up` once the terminal grows back, and that focus returns to the composer after
+`Esc`, a quick-pick click or `Enter`, the header marker closing the list, `Ctrl+Up`/`Ctrl+Down`,
+and typing closing the list. It also covers the five window-side clear-warning disarm triggers:
+typing in the composer, picking a quick prompt, submitting a question, retrying a failed question,
+and closing the window.
 
-The failure pass covers `Delete` held off during an answer and over the quick list, the clear
-warning disarmed by a quick prompt, the badge for a paused queue, retry by click and by `Enter`,
-the preserved error after opening and closing the window again, and the stored failure and badge
-for a failure in another session.
+The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
+a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the
+window again, and the stored failure and badge for a failure in another session.

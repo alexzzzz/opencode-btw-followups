@@ -53,7 +53,8 @@ import {
   headerRow,
   type HeaderRow,
 } from "./header.ts"
-import { locatedSessionModelName, type ReasoningState } from "./reasoning.ts"
+import { type ReasoningState } from "./reasoning.ts"
+import { sessionModelName } from "./session-model.ts"
 import {
   answerToken,
   emptyPointer,
@@ -88,13 +89,6 @@ const DASH = "┈"
 const MOVED_LABEL = " the session behind btw carried on "
 
 const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
-
-function modelName(data: Plugin.Context["data"], sessionID: string) {
-  const info = data.session.get(sessionID)
-  return locatedSessionModelName(info?.model, info?.location, (location) =>
-    data.location.model.list(location),
-  )
-}
 
 function useSpinnerFrame(running: () => boolean = () => true) {
   const [frame, setFrame] = createSignal(0)
@@ -628,13 +622,14 @@ export function ThreadDialog(props: {
     if (!disposing) field?.focus()
   }
 
-  const toggleList = () => {
-    if (listed()) {
-      closeList()
-      return
-    }
+  const openList = () => {
     setChosen(0)
     setListed(true)
+  }
+
+  const toggleList = () => {
+    if (listed()) closeList()
+    else openList()
   }
 
   createEffect(() => {
@@ -782,8 +777,7 @@ export function ThreadDialog(props: {
       return
     }
     if (effect === "open") {
-      setChosen(0)
-      setListed(true)
+      openList()
       return
     }
     closeList()
@@ -928,7 +922,7 @@ export function ThreadDialog(props: {
     })
 
   const activeQuestion = () => props.state().active ?? ""
-  const model = () => modelName(context.data, props.sessionID)
+  const model = () => sessionModelName(context.data, props.sessionID)
   const thinkingText = () => (model() ? `${model()} is thinking...` : "thinking...")
   const placeholder = () =>
     props.state().active

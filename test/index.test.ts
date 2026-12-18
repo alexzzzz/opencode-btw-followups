@@ -75,7 +75,7 @@ type Probe = {
   storageSet?: (value: unknown) => Promise<void>
   modelList?: (
     input?: ModelListInput,
-  ) => Promise<{ readonly data: readonly ReasoningModel[] }>
+  ) => Promise<{ readonly data: readonly ReasoningModel[] } | undefined>
 }
 
 type ModelListInput = { readonly location?: { readonly directory?: string } }
@@ -175,6 +175,46 @@ describe("the generate hook applies side-question reasoning", () => {
         messages: [sideQuestion()],
       }),
     ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a rejected location catalogue lookup falls back to the default catalogue", async () => {
+    const hook = await setup(reasoningOff, [reduced], undefined, {
+      modelList: async (input) => {
+        if (input?.location) throw new Error("the location catalogue is unavailable")
+        return { data: [reduced] }
+      },
+    })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a location catalogue lookup that returns no result falls back to the default catalogue", async () => {
+    const hook = await setup(reasoningOff, [reduced], undefined, {
+      modelList: async (input) => (input?.location ? undefined : { data: [reduced] }),
+    })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+  })
+
+  test("a location catalogue that lacks the model does not fall back to the default catalogue", async () => {
+    const hook = await setup(reasoningOff, [reduced], {
+      directory: "/work/project",
+      catalogue: [],
+    })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2 })
   })
 
   test("a full off variant is applied", async () => {

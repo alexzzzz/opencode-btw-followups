@@ -19,7 +19,7 @@ export const listTranscriptRoom = (terminalRows: number, composerRows: number) =
 }
 
 export const windowFits = (terminalRows: number, composerRows: number) =>
-  transcriptRows(terminalRows) > 0 && listTranscriptRoom(terminalRows, composerRows) > 0
+  terminalRows > MIN_PANEL && terminalRows - PANEL_CHROME - composerRows > 0
 
 const listTranscriptRows = (terminalRows: number, composerRows: number, needed: number) =>
   Math.max(

@@ -1,6 +1,6 @@
 export const CONFIRM_MS = 4000
 
-export const QUICK_MS = 300
+export const QUICK_WINDOW_MS = 300
 
 export const GUARD_MS = 400
 
@@ -59,9 +59,7 @@ export const createClearConfirm = (options: ClearConfirmOptions): ClearConfirm =
   }
 
   const finish = () => {
-    stopTimers()
-    released = false
-    setPhase("idle")
+    disarm()
     if (options.count() > 0) options.clear()
   }
 
@@ -95,7 +93,7 @@ export const createClearConfirm = (options: ClearConfirmOptions): ClearConfirm =
       finish()
       return
     }
-    if (now - armedAt <= QUICK_MS) {
+    if (now - armedAt <= QUICK_WINDOW_MS) {
       cancelExpiry?.()
       cancelExpiry = undefined
       setPhase("guard")

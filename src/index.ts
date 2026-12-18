@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import contract, { enabledOf } from "./contract.ts"
 import { isSideQuestion } from "./prompt.ts"
-import { reasoningOptions } from "./reasoning.ts"
+import { modelEntry, reasoningOptions, type ReasoningModel } from "./reasoning.ts"
 
 const KEY = "btw-followups.reasoning"
 
@@ -41,14 +41,19 @@ export default Plugin.define({
           (session) => session.location,
           () => undefined,
         )
-      const models = await context.model
-        .list(location ? { location } : undefined)
-        .then(
-          (result) => result,
-          () => undefined,
-        )
-      const model = models?.data.find(
-        (entry) => entry.providerID === input.model.providerID && entry.modelID === input.model.id,
+      const readCatalogue = (where?: { readonly directory: string }) =>
+        context.model
+          .list(where ? { location: where } : undefined)
+          .then(
+            (result) => result?.data as readonly ReasoningModel[] | undefined,
+            () => undefined,
+          )
+      let models: readonly ReasoningModel[] | undefined
+      if (location) models = await readCatalogue(location)
+      if (models === undefined) models = await readCatalogue()
+      const model = modelEntry(
+        { providerID: input.model.providerID, modelID: input.model.id },
+        models,
       )
       if (!model) return
       const decision = reasoningOptions(model, enabled)

@@ -3,16 +3,16 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { createSessionThread, type SessionThread } from "./thread.ts"
 import { opensFromSession, SESSION_OPEN_BIND } from "./interaction.ts"
 import { createSyntaxStyle } from "./syntax.ts"
-import { panelHeights } from "./layout.ts"
+import { windowFits } from "./layout.ts"
 import { movedSinceLast, showsBadge, stateOf, type Sides } from "./state.ts"
 import { releasePlayback } from "./playback.ts"
 import {
-  locatedSessionModel,
   reasoningCanToggle,
   reasoningStateFor,
   type ReasoningModel,
   type ReasoningState,
 } from "./reasoning.ts"
+import { sessionModel } from "./session-model.ts"
 import contract, { enabledOf } from "./contract.ts"
 import { Badge, ThreadDialog } from "./window.tsx"
 
@@ -77,10 +77,7 @@ export default {
 
     const reasoningModel = (): ReasoningModel | undefined => {
       const sessionID = windowSession()
-      const info = sessionID ? context.data.session.get(sessionID) : undefined
-      return locatedSessionModel(info?.model, info?.location, (location) =>
-        context.data.location.model.list(location),
-      )
+      return sessionID ? sessionModel(context.data, sessionID) : undefined
     }
 
     const reasoningLabel = (): ReasoningState =>
@@ -158,12 +155,7 @@ export default {
 
     function showWindow(sessionID: string): boolean {
       if (windowSession() === sessionID) return true
-      const height = rows()
-      if (
-        panelHeights({ rows: height, listed: false, composerRows: 0, needed: 0 }).maxHeight === 0
-      ) {
-        return false
-      }
+      if (!windowFits(rows(), 1)) return false
       let shown = false
       try {
         lowerWindow()
