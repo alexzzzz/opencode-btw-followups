@@ -14,8 +14,10 @@ export const createReasoningSettings = (
 ): ReasoningSettings => {
   let value = false
   let confirmed = false
+  let known = false
   let chosen = false
   let latest = 0
+  let loading: Promise<void> | undefined
   let writes: Promise<void> = Promise.resolve()
 
   const setValue = (next: boolean) => {
@@ -24,24 +26,36 @@ export const createReasoningSettings = (
     adapters.onChange(next)
   }
 
-  const loaded = Promise.resolve()
-    .then(() => adapters.read())
-    .then(
-      (stored) => {
-        confirmed = stored ?? false
-        if (!chosen) setValue(confirmed)
-      },
-      () => {
-        confirmed = false
-        if (!chosen) setValue(false)
-      },
-    )
+  const load = (): Promise<void> => {
+    if (loading) return loading
+    let attempt: Promise<void>
+    attempt = Promise.resolve()
+      .then(() => adapters.read())
+      .then(
+        (stored) => {
+          known = true
+          confirmed = stored ?? false
+          if (!chosen) setValue(confirmed)
+        },
+        () => {},
+      )
+      .finally(() => {
+        if (loading === attempt) loading = undefined
+      })
+    loading = attempt
+    return attempt
+  }
+
+  const initial = load()
 
   const enqueue = (enabled: boolean, seq: number): Promise<void> => {
     const run = async () => {
-      await loaded
+      if (loading) await loading
       confirmed = await adapters.write(enabled).then(
-        (answer) => answer ?? enabled,
+        (answer) => {
+          known = true
+          return answer ?? enabled
+        },
         () => confirmed,
       )
       if (latest === seq) setValue(confirmed)
@@ -52,7 +66,8 @@ export const createReasoningSettings = (
   }
 
   return {
-    toggle() {
+    async toggle() {
+      if (!known && loading !== initial) await load()
       chosen = true
       const seq = ++latest
       const enabled = !value
@@ -60,7 +75,7 @@ export const createReasoningSettings = (
       return enqueue(enabled, seq)
     },
     async prepare() {
-      await loaded
+      if (!known) await load()
       let tail = writes
       await tail
       while (tail !== writes) {
