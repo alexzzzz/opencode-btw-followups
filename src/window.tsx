@@ -53,7 +53,7 @@ import {
   headerRow,
   type HeaderRow,
 } from "./header.ts"
-import type { ReasoningState } from "./reasoning.ts"
+import { locatedSessionModelName, type ReasoningState } from "./reasoning.ts"
 import {
   answerToken,
   emptyPointer,
@@ -91,13 +91,9 @@ const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
 
 function modelName(data: Plugin.Context["data"], sessionID: string) {
   const info = data.session.get(sessionID)
-  const own = info?.model
-  if (!own) return undefined
-  const find = (location?: { readonly directory: string }) =>
-    data.location.model
-      .list(location)
-      ?.find((item) => item.providerID === own.providerID && item.modelID === own.id)
-  return (find(info.location) ?? find())?.name ?? own.id
+  return locatedSessionModelName(info?.model, info?.location, (location) =>
+    data.location.model.list(location),
+  )
 }
 
 function useSpinnerFrame(running: () => boolean = () => true) {

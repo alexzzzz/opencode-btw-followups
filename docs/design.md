@@ -705,8 +705,10 @@ cells give way is under "Reasoning in a side answer", beside the reasoning cell 
 
 The header names the model that will answer, read from the session the window belongs to,
 because `session.generate` is answered by that session's model and the prompt's own selection
-follows the route the reader may have walked away from. A model the catalogue does not know
-falls back to its own id.
+follows the route the reader may have walked away from. The displayed name and the reasoning
+resolution share one located model lookup. A catalogue entry selected from the session's location
+list, or from the default list when the location lookup fails or is absent, supplies the name; a
+model the catalogue does not know falls back to the session's model id for display only.
 
 A failed request keeps its title, message and question in the transcript. The `retry question`
 label and `Enter retry` in the footer are enabled only while the queue is paused and the composer
@@ -725,9 +727,12 @@ session: `data.session.get(sessionID)?.model` names the model and
 `data.location.model.list(location)` carries its package and compatibility. The server hook
 resolves the session's location with `session.get` before it reads the catalogue, and falls back to
 the default catalogue only when that lookup fails, so the header and the hook read the same entry.
-A model the catalogue does not know falls back to the session's compact ref, which has neither, so
-the model has no known reasoning control and the header never guesses one from the provider id
-alone.
+A present session-location list that lacks the model does not fall back to the default list, while
+a failed or absent location lookup does. The reasoning resolver uses only that located catalogue
+entry, never a compact model ref: a model the catalogue does not know has no reasoning entry, so
+the header reads `reasoning n/a` whatever the setting and the toggle does nothing, and the server
+hook likewise applies no option when the entry is missing. The displayed model name shares the
+same lookup and falls back to the session's model id on a catalogue miss for display only.
 
 The setting lives on the server because the terminal half outlives nothing. A window closes, a
 terminal restarts, a reload rebuilds the terminal half with its signals at their defaults, and a
@@ -819,25 +824,27 @@ same reason, because the field is required and cannot be turned off. An option a
 fails the whole request and costs the reader the answer, while an unsupported state costs only the
 wait, so nothing is sent that the protocol schema does not declare.
 
-The header reads `as is` when the setting is on, whatever the model, because `as is` says the
-plugin adds nothing and on a model with no known control the request goes out unchanged either
-way. While the setting is off, a supported model reads `off` when the catalogue or the table can
-turn reasoning fully off. A reduced model reads `reasoning low`, `reasoning minimal` or
-`reasoning medium` from the level the request carries: the header names the real value because a
-label that says `off` while the answer still thinks has told the reader something false. The
-setting starts off, so a new install reads `off` or the cheapest level the model lists rather than
-`as is`, and the click is the way to ask for the session's own reasoning. On a model with no known
-control the header reads `reasoning n/a` while the setting is off, because the header cannot claim
-the request turns reasoning off.
+The header reads `as is` when the setting is on for a model whose catalogue entry the header can
+read, whatever that model's control, because `as is` says the plugin adds nothing and on a model
+with no known control the request goes out unchanged either way. While the setting is off, a
+supported model reads `off` when the catalogue or the table can turn reasoning fully off. A
+reduced model reads `reasoning low`, `reasoning minimal` or `reasoning medium` from the level the
+request carries: the header names the real value because a label that says `off` while the answer
+still thinks has told the reader something false. The setting starts off, so a new install reads
+`off` or the cheapest level the model lists rather than `as is`, and the click is the way to ask
+for the session's own reasoning. On a model with no known control the header reads `reasoning n/a`
+while the setting is off, because the header cannot claim the request turns reasoning off. A
+session model missing from the catalogue has no entry at all, so the header reads `reasoning n/a`
+whatever the setting and the toggle does nothing.
 
 The wording `as is` rather than `default` or `auto` is deliberate. The side request uses the
 session's model ref, variant included, so a session set to `high` sends `high` while the setting
 is on. `as is` says the plugin adds nothing; `default` would name a level the request may not use,
 and `auto` would name a decision the model may not be making.
 
-The header cell is the only toggle, and on a model with no known control the setting stays as it
-is. The header after a reduced toggle names that level too, so the change is described with the
-value that was sent.
+The header cell is the only toggle. On a model with no known control, or with no catalogue entry,
+the setting stays as it is and the toggle does nothing. The header after a reduced toggle names
+that level too, so the change is described with the value that was sent.
 
 The command palette action that toggled reasoning is deliberately removed. A palette action can run
 with no window open and has no session to read a model from, so it could not act on the setting the
@@ -986,7 +993,8 @@ that it still loads.
 The pure modules are covered by tests, and they are the primary seam: the prompt the thread
 travels in, Unicode playback and cleanup, the answer-copy guard, quick-list geometry and scrolling,
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
-session, the clear-confirmation state machine, and the footer's fitting arithmetic. `test/index.test.ts`
+session, the clear-confirmation state machine, the reasoning resolution and model naming, and the
+footer's fitting arithmetic. `test/index.test.ts`
 drives the server entrypoint with a fake host and holds the reduced server handoff, including a
 catalogue that exists only at the session's location. `bun run check` typechecks, runs the suite and
 builds the package. The fixed long-thread benchmark is recorded under "The long-thread benchmark".

@@ -1,6 +1,7 @@
 export type ReasoningModel = {
   readonly providerID: string
   readonly modelID: string
+  readonly name?: string
   readonly package?: string
   readonly compatibility?: Record<string, unknown>
   readonly variants?: readonly { readonly settings?: Record<string, unknown> }[]
@@ -125,6 +126,31 @@ export const locatedModel = (
   return modelEntry(ref, list())
 }
 
+export type SessionModel = {
+  readonly providerID: string
+  readonly id: string
+}
+
+type ModelLocation = { readonly directory: string }
+
+type ModelCatalog = (location?: ModelLocation) => readonly ReasoningModel[] | undefined
+
+export const locatedSessionModel = (
+  own: SessionModel | undefined,
+  location: ModelLocation | undefined,
+  list: ModelCatalog,
+): ReasoningModel | undefined =>
+  own ? locatedModel({ providerID: own.providerID, modelID: own.id }, location, list) : undefined
+
+export const locatedSessionModelName = (
+  own: SessionModel | undefined,
+  location: ModelLocation | undefined,
+  list: ModelCatalog,
+): string | undefined =>
+  own
+    ? (locatedSessionModel(own, location, list)?.name ?? own.id)
+    : undefined
+
 const disablesReasoning = (settings: Record<string, unknown> | undefined): boolean => {
   if (!settings) return false
   const effort = settings.reasoningEffort
@@ -192,6 +218,15 @@ export const reasoningSupport = (model: ReasoningModel): ReasoningSupport => {
   const state = reasoningOptions(model, false).state
   return state === "applied" || state === "reduced" ? "supported" : "unsupported"
 }
+
+export const reasoningStateFor = (
+  model: ReasoningModel | undefined,
+  enabled: boolean,
+): ReasoningState =>
+  reasoningStateLabel(model ? reasoningOptions(model, enabled) : { state: "unsupported" })
+
+export const reasoningCanToggle = (model: ReasoningModel | undefined): boolean =>
+  model !== undefined && reasoningSupport(model) === "supported"
 
 export const reasoningStateLabel = (decision: ReasoningDecision): ReasoningState => {
   if (decision.state === "unsupported") return "unsupported"
