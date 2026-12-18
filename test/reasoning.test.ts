@@ -390,41 +390,63 @@ describe("locatedModel", () => {
   })
 })
 
-describe("locatedSessionModel", () => {
-  const own = { providerID: "openai", id: "gpt-5.1" }
-  const location = { directory: "/work/project" }
-  const entry: ReasoningModel = {
-    providerID: "openai",
-    modelID: "gpt-5.1",
-    name: "GPT-5.1",
-    package: "@opencode/ai/providers/openai",
-  }
+const sessionOwn = { providerID: "openai", id: "gpt-5.1" }
+const sessionLocation = { directory: "/work/project" }
+const sessionEntry: ReasoningModel = {
+  providerID: "openai",
+  modelID: "gpt-5.1",
+  name: "GPT-5.1",
+  package: "@opencode/ai/providers/openai",
+}
 
+describe("locatedSessionModel", () => {
   test("a session model present in its location catalogue resolves to the entry", () => {
-    const list = (at?: { readonly directory: string }) => (at ? [entry] : [])
-    expect(locatedSessionModel(own, location, list)).toBe(entry)
+    const list = (at?: { readonly directory: string }) => (at ? [sessionEntry] : [])
+    expect(
+      locatedSessionModel({ own: sessionOwn, location: sessionLocation, list }),
+    ).toBe(sessionEntry)
   })
 
   test("a model missing from its location catalogue does not fall back to the default one", () => {
-    const list = (at?: { readonly directory: string }) => (at ? [] : [entry])
-    expect(locatedSessionModel(own, location, list)).toBeUndefined()
+    const list = (at?: { readonly directory: string }) => (at ? [] : [sessionEntry])
+    expect(
+      locatedSessionModel({ own: sessionOwn, location: sessionLocation, list }),
+    ).toBeUndefined()
   })
 
   test("a failed location lookup falls back to the default catalogue", () => {
-    const list = (at?: { readonly directory: string }) => (at ? undefined : [entry])
-    expect(locatedSessionModel(own, location, list)).toBe(entry)
+    const list = (at?: { readonly directory: string }) => (at ? undefined : [sessionEntry])
+    expect(
+      locatedSessionModel({ own: sessionOwn, location: sessionLocation, list }),
+    ).toBe(sessionEntry)
   })
 
   test("a session without a location reads the default catalogue", () => {
-    expect(locatedSessionModel(own, undefined, () => [entry])).toBe(entry)
+    expect(
+      locatedSessionModel({
+        own: sessionOwn,
+        location: undefined,
+        list: () => [sessionEntry],
+      }),
+    ).toBe(sessionEntry)
   })
 
   test("a session without a model resolves to nothing", () => {
-    expect(locatedSessionModel(undefined, location, () => [entry])).toBeUndefined()
+    expect(
+      locatedSessionModel({
+        own: undefined,
+        location: sessionLocation,
+        list: () => [sessionEntry],
+      }),
+    ).toBeUndefined()
   })
 
   test("a missing catalogue entry is unsupported and cannot toggle", () => {
-    const model = locatedSessionModel(own, location, () => [])
+    const model = locatedSessionModel({
+      own: sessionOwn,
+      location: sessionLocation,
+      list: () => [],
+    })
     expect(model).toBeUndefined()
     expect(reasoningStateFor(model, false)).toBe("unsupported")
     expect(reasoningStateFor(model, true)).toBe("unsupported")
@@ -432,7 +454,11 @@ describe("locatedSessionModel", () => {
   })
 
   test("a catalogue entry keeps its reasoning state and toggle", () => {
-    const model = locatedSessionModel(own, location, () => [entry])
+    const model = locatedSessionModel({
+      own: sessionOwn,
+      location: sessionLocation,
+      list: () => [sessionEntry],
+    })
     expect(reasoningStateFor(model, false)).toBe("off")
     expect(reasoningStateFor(model, true)).toBe("on")
     expect(reasoningCanToggle(model)).toBe(true)
@@ -440,35 +466,48 @@ describe("locatedSessionModel", () => {
 })
 
 describe("locatedSessionModelName", () => {
-  const own = { providerID: "openai", id: "gpt-5.1" }
-  const location = { directory: "/work/project" }
-  const entry: ReasoningModel = {
-    providerID: "openai",
-    modelID: "gpt-5.1",
-    name: "GPT-5.1",
-    package: "@opencode/ai/providers/openai",
-  }
-
   test("a catalogue entry supplies the displayed name", () => {
-    expect(locatedSessionModelName(own, location, () => [entry])).toBe("GPT-5.1")
+    expect(
+      locatedSessionModelName({
+        own: sessionOwn,
+        location: sessionLocation,
+        list: () => [sessionEntry],
+      }),
+    ).toBe("GPT-5.1")
   })
 
   test("a model missing from its location catalogue displays the session model id", () => {
-    const list = (at?: { readonly directory: string }) => (at ? [] : [entry])
-    expect(locatedSessionModelName(own, location, list)).toBe("gpt-5.1")
+    const list = (at?: { readonly directory: string }) => (at ? [] : [sessionEntry])
+    expect(locatedSessionModelName({ own: sessionOwn, location: sessionLocation, list })).toBe(
+      "gpt-5.1",
+    )
   })
 
   test("a failed location lookup uses the default catalogue name", () => {
-    const list = (at?: { readonly directory: string }) => (at ? undefined : [entry])
-    expect(locatedSessionModelName(own, location, list)).toBe("GPT-5.1")
+    const list = (at?: { readonly directory: string }) => (at ? undefined : [sessionEntry])
+    expect(locatedSessionModelName({ own: sessionOwn, location: sessionLocation, list })).toBe(
+      "GPT-5.1",
+    )
   })
 
   test("an entry without a name displays the session model id", () => {
     const unnamed: ReasoningModel = { providerID: "openai", modelID: "gpt-5.1" }
-    expect(locatedSessionModelName(own, location, () => [unnamed])).toBe("gpt-5.1")
+    expect(
+      locatedSessionModelName({
+        own: sessionOwn,
+        location: sessionLocation,
+        list: () => [unnamed],
+      }),
+    ).toBe("gpt-5.1")
   })
 
   test("a session without a model displays no name", () => {
-    expect(locatedSessionModelName(undefined, location, () => [entry])).toBeUndefined()
+    expect(
+      locatedSessionModelName({
+        own: undefined,
+        location: sessionLocation,
+        list: () => [sessionEntry],
+      }),
+    ).toBeUndefined()
   })
 })

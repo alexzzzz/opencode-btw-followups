@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   CONFIRM_MS,
   GUARD_MS,
-  QUICK_MS,
+  QUICK_WINDOW_MS,
   createClearConfirm,
   type ClearTimer,
 } from "../src/confirm.ts"
@@ -70,7 +70,7 @@ const setup = (initialCount = 2) => {
 
 describe("clear confirmation", () => {
   test("two deliberate presses with a release between them confirm at once", () => {
-    const { confirm, clock, cleared } = setup()
+    const { confirm, clock, changes, cleared } = setup()
     confirm.press()
     expect(confirm.armed()).toBe(true)
     expect(cleared()).toBe(0)
@@ -80,6 +80,9 @@ describe("clear confirmation", () => {
     confirm.press()
     expect(cleared()).toBe(1)
     expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
+    clock.advance(CONFIRM_MS + GUARD_MS)
+    expect(cleared()).toBe(1)
   })
 
   test("a deliberate second press can come late while the warning is up", () => {
@@ -150,9 +153,9 @@ describe("clear confirmation", () => {
   })
 
   test("a raw host confirms a quick second press after a quiet guard", () => {
-    const { confirm, clock, cleared } = setup()
+    const { confirm, clock, changes, cleared } = setup()
     confirm.press()
-    clock.advance(QUICK_MS)
+    clock.advance(QUICK_WINDOW_MS)
     confirm.press()
     expect(confirm.armed()).toBe(true)
     expect(cleared()).toBe(0)
@@ -161,12 +164,13 @@ describe("clear confirmation", () => {
     clock.advance(1)
     expect(cleared()).toBe(1)
     expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
   })
 
   test("a later isolated press re-arms instead of confirming", () => {
     const { confirm, clock, cleared } = setup()
     confirm.press()
-    clock.advance(QUICK_MS + 1)
+    clock.advance(QUICK_WINDOW_MS + 1)
     confirm.press()
     expect(confirm.armed()).toBe(true)
     expect(cleared()).toBe(0)
@@ -175,7 +179,7 @@ describe("clear confirmation", () => {
     confirm.press()
     expect(confirm.armed()).toBe(true)
     expect(cleared()).toBe(0)
-    clock.advance(QUICK_MS)
+    clock.advance(QUICK_WINDOW_MS)
     confirm.press()
     clock.advance(GUARD_MS)
     expect(cleared()).toBe(1)
@@ -194,20 +198,53 @@ describe("clear confirmation", () => {
     expect(cleared()).toBe(0)
   })
 
-  test("disarming cancels armed and guard timers", () => {
-    const { confirm, clock, cleared } = setup()
+  test("disarm from idle leaves the warning untouched", () => {
+    const { confirm, changes } = setup()
+    confirm.disarm()
+    expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([])
+  })
+
+  test("disarm from armed cancels the expiry timer and the warning", () => {
+    const { confirm, clock, changes, cleared } = setup()
     confirm.press()
     confirm.disarm()
     expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
     clock.advance(CONFIRM_MS + 100)
     expect(cleared()).toBe(0)
     confirm.press()
+    expect(confirm.armed()).toBe(true)
+  })
+
+  test("disarm from the guard cancels the pending clear", () => {
+    const { confirm, clock, changes, cleared } = setup()
+    confirm.press()
     clock.advance(100)
     confirm.press()
+    expect(confirm.armed()).toBe(true)
     confirm.disarm()
+    expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
     clock.advance(GUARD_MS * 4)
     expect(cleared()).toBe(0)
-    expect(confirm.armed()).toBe(false)
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+  })
+
+  test("disarm clears a released arm so the next press re-arms", () => {
+    const { confirm, clock, cleared } = setup()
+    confirm.press()
+    confirm.release()
+    confirm.disarm()
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+    expect(cleared()).toBe(0)
+    clock.advance(QUICK_WINDOW_MS)
+    confirm.press()
+    expect(cleared()).toBe(0)
+    clock.advance(GUARD_MS)
+    expect(cleared()).toBe(1)
   })
 
   test("an empty thread neither arms nor clears", () => {
@@ -227,7 +264,7 @@ describe("clear confirmation", () => {
   })
 
   test("an empty thread stops the guard before it clears", () => {
-    const { confirm, clock, cleared, setCount } = setup()
+    const { confirm, clock, changes, cleared, setCount } = setup()
     confirm.press()
     clock.advance(100)
     confirm.press()
@@ -235,6 +272,20 @@ describe("clear confirmation", () => {
     clock.advance(GUARD_MS)
     expect(cleared()).toBe(0)
     expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
+  })
+
+  test("a press on an emptied thread disarms the guard without clearing", () => {
+    const { confirm, clock, changes, cleared, setCount } = setup()
+    confirm.press()
+    clock.advance(100)
+    confirm.press()
+    setCount(0)
+    confirm.press()
+    expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
+    clock.advance(GUARD_MS)
+    expect(cleared()).toBe(0)
   })
 
   test("the armed observer follows the warning through every transition", () => {

@@ -12,6 +12,12 @@ export type ModelRef = {
   readonly modelID: string
 }
 
+export type ModelLocation = { readonly directory: string }
+
+export type ModelCatalog = (
+  location?: ModelLocation,
+) => readonly ReasoningModel[] | undefined
+
 export type ReasoningSupport = "supported" | "unsupported"
 
 export type ReasoningState = "on" | "off" | "unsupported" | { readonly level: string }
@@ -116,8 +122,8 @@ export const modelEntry = (
 
 export const locatedModel = (
   ref: ModelRef,
-  location: { readonly directory: string } | undefined,
-  list: (location?: { readonly directory: string }) => readonly ReasoningModel[] | undefined,
+  location: ModelLocation | undefined,
+  list: ModelCatalog,
 ): ReasoningModel | undefined => {
   if (location) {
     const local = list(location)
@@ -131,25 +137,22 @@ export type SessionModel = {
   readonly id: string
 }
 
-type ModelLocation = { readonly directory: string }
+export type SessionModelLookup = {
+  readonly own: SessionModel | undefined
+  readonly location: ModelLocation | undefined
+  readonly list: ModelCatalog
+}
 
-type ModelCatalog = (location?: ModelLocation) => readonly ReasoningModel[] | undefined
+const sessionRef = (own: SessionModel): ModelRef => ({
+  providerID: own.providerID,
+  modelID: own.id,
+})
 
-export const locatedSessionModel = (
-  own: SessionModel | undefined,
-  location: ModelLocation | undefined,
-  list: ModelCatalog,
-): ReasoningModel | undefined =>
-  own ? locatedModel({ providerID: own.providerID, modelID: own.id }, location, list) : undefined
+export const locatedSessionModel = (lookup: SessionModelLookup): ReasoningModel | undefined =>
+  lookup.own ? locatedModel(sessionRef(lookup.own), lookup.location, lookup.list) : undefined
 
-export const locatedSessionModelName = (
-  own: SessionModel | undefined,
-  location: ModelLocation | undefined,
-  list: ModelCatalog,
-): string | undefined =>
-  own
-    ? (locatedSessionModel(own, location, list)?.name ?? own.id)
-    : undefined
+export const locatedSessionModelName = (lookup: SessionModelLookup): string | undefined =>
+  lookup.own ? (locatedSessionModel(lookup)?.name ?? lookup.own.id) : undefined
 
 const disablesReasoning = (settings: Record<string, unknown> | undefined): boolean => {
   if (!settings) return false

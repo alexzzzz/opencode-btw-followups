@@ -26,6 +26,11 @@ describe("windowFits", () => {
     expect(windowFits(17, 6)).toBe(true)
     expect(windowFits(100, 1)).toBe(true)
   })
+
+  test("a composer taller than the panel can leave has no room even above the opening threshold", () => {
+    expect(windowFits(15, 7)).toBe(false)
+    expect(windowFits(16, 7)).toBe(true)
+  })
 })
 
 describe("panelHeights", () => {

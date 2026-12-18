@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { delimiter, join } from "node:path"
+import { readFile, rm } from "node:fs/promises"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  environment,
+  fixture as makeFixture,
+  installOpencode,
+} from "./helpers/opencode.ts"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
 const script = join(root, "scripts", "deploy.mjs")
@@ -14,54 +18,11 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
-function systemDirs() {
-  if (process.platform !== "win32") return []
-  const windows = process.env.SystemRoot ?? process.env.windir ?? "C:\\Windows"
-  return [join(windows, "System32"), windows]
-}
-
-async function fixture(installOpencode = true) {
-  const root = await mkdtemp(join(tmpdir(), "btw-deploy-"))
-  roots.push(root)
-  const bin = join(root, "bin")
-  const home = join(root, "home")
-  const host = join(bin, "host.mjs")
-  await mkdir(bin, { recursive: true })
-  await mkdir(home, { recursive: true })
-  if (!installOpencode) return { root, bin, home }
-  await writeFile(
-    host,
-    [
-      'import { homedir } from "node:os"',
-      'import { join } from "node:path"',
-      "console.log(process.env.FAKE_OPENCODE_CONFIG ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), \".config\"), \"opencode\"))",
-      "",
-    ].join("\n"),
-  )
-  if (process.platform === "win32") {
-    await writeFile(join(bin, "opencode.cmd"), `@echo off\r\n"${process.execPath}" "%~dp0host.mjs" %*\r\n`)
-  } else {
-    const executable = join(bin, "opencode")
-    await writeFile(executable, `#!/bin/sh\nexec "${process.execPath}" "${host}" "$@"\n`)
-    await chmod(executable, 0o755)
-  }
-  return { root, bin, home }
-}
-
-function environment(paths: { bin: string; home: string }) {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    HOME: paths.home,
-    USERPROFILE: paths.home,
-  }
-  for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === "path") delete env[key]
-  }
-  env.PATH = `${paths.bin}${delimiter}${process.env.PATH ?? process.env.Path ?? ""}`
-  delete env.XDG_CONFIG_HOME
-  delete env.OPENCODE_CONFIG_DIR
-  delete env.FAKE_OPENCODE_CONFIG
-  return env
+async function fixture(withOpencode = true) {
+  const paths = await makeFixture("btw-deploy-")
+  roots.push(paths.root)
+  if (withOpencode) await installOpencode(paths.bin)
+  return paths
 }
 
 function deploy(env: NodeJS.ProcessEnv, ...args: string[]) {
@@ -81,7 +42,7 @@ describe("deploy config discovery", () => {
     const paths = await fixture()
     const reported = join(paths.root, "reported-config")
     const xdg = join(paths.root, "xdg-config")
-    const env = { ...environment(paths), XDG_CONFIG_HOME: xdg, FAKE_OPENCODE_CONFIG: reported }
+    const env = environment(paths, { XDG_CONFIG_HOME: xdg, FAKE_OPENCODE_CONFIG: reported })
 
     const before = deploy(env, "--check")
     expect(before.status).toBe(1)
@@ -99,7 +60,7 @@ describe("deploy config discovery", () => {
   test("XDG_CONFIG_HOME selects the OpenCode directory when the host reports it", async () => {
     const paths = await fixture()
     const xdg = join(paths.root, "xdg-config")
-    const env = { ...environment(paths), XDG_CONFIG_HOME: xdg }
+    const env = environment(paths, { XDG_CONFIG_HOME: xdg })
 
     expect(deploy(env).status).toBe(0)
     await expectDeployed(join(xdg, "opencode", "plugins", "btw-followups"))
@@ -119,12 +80,7 @@ describe("deploy config discovery", () => {
     const paths = await fixture(false)
     const configured = join(paths.root, "configured-config")
     const xdg = join(paths.root, "xdg-config")
-    const env: NodeJS.ProcessEnv = {
-      ...environment(paths),
-      PATH: [paths.bin, ...systemDirs()].join(delimiter),
-      OPENCODE_CONFIG_DIR: configured,
-      XDG_CONFIG_HOME: xdg,
-    }
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured, XDG_CONFIG_HOME: xdg })
 
     const before = deploy(env, "--check")
     expect(before.status).toBe(1)

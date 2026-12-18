@@ -26,16 +26,19 @@ copy is behind. A change the copy does not hold is a change the window never sho
   generation hook that applies it to a side question. The thread itself is a terminal concern.
 - `src/tui.tsx` is the terminal entrypoint: the command, the badge, the window's lifetime and
   the queue behind it.
-- `src/window.tsx` is the window itself: the dialog, the parts it is drawn from, and the
-  scroll and clear handling inside them. `test/tui.test.ts` pins the order of the attributes
-  on its markdown element, which is a rule no other test can see.
+- `src/window.tsx` is the window itself: the dialog, the parts it is drawn from, and the scroll
+  handling inside them. `test/tui.test.ts` pins the order of the attributes on its markdown
+  element, which is a rule no other test can see.
 - `src/syntax.ts` is the syntax style a fenced block in an answer is drawn with.
 - `src/pointer.ts` turns one top-level block of an answer into the text a click copies, and finds
   the block under the pointer for the rail beside it.
 - `src/contract.ts` is the RPC contract both halves import, and the third package export.
+- `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
+  resolver for both entrypoints.
 - `src/prompt.ts`, `src/layout.ts`, `src/quick.ts`, `src/state.ts`, `src/footer.ts`,
-  `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`, `src/confirm.ts` and
-  `src/pointer.ts` are pure, and `test/` covers them.
+  `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`,
+  `src/confirm.ts` (the clear-confirmation state machine) and `src/pointer.ts` are pure, and
+  `test/` covers them.
 - `README.md` is what a user reads.
 - `scripts/config-dir.mjs` resolves the config directory reported by `opencode debug paths config`.
   Deployment and the documented examples use that answer.
@@ -78,11 +81,13 @@ copies drift.
 - Keep the thread whole. Every question resends it, and the reader decides what a side
   conversation should cost them.
 - Clear a thread on `Delete` only while no answer is active, the quick list is closed and the
-  composer is empty, and only on a second press, because the composer takes `Delete` as a forward
-  delete whenever it holds text and a dropped thread cannot be recovered: the first press puts
-  what the second would drop in the footer, the warning goes away after four seconds, the first
-  keystroke or a quick prompt, and `cleared` drops the turns and the failure while the queue,
-  the request in flight and the draft stay. A paused queue stays paused until a new question.
+  composer is empty, and only after deliberate confirmation: a held or repeated press never
+  confirms, a release-capable host needs an observed release between presses, and a raw host
+  needs a quick second press followed by a quiet guard with no third press. `src/confirm.ts` owns
+  that state machine and `test/confirm.test.ts` holds it. The warning expires after four seconds
+  and is disarmed by typing, a quick prompt, submit, retry or closing the window. `cleared` drops
+  the turns and the failure while the queue, the request in flight and the draft stay, and a
+  paused queue stays paused until a new question.
 - Keep the whole tool set in place, and let `RULES` hold tools out of a side answer. The free
   tier refuses a request that carries no real tools.
 
