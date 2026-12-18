@@ -72,6 +72,7 @@ type RpcHandlers = {
 
 type Probe = {
   rpc?: RpcHandlers
+  storageGet?: () => Promise<unknown>
   storageSet?: (value: unknown) => Promise<void>
   modelList?: (
     input?: ModelListInput,
@@ -89,7 +90,7 @@ const setup = async (
   let hook: GenerateHook | undefined
   const context = {
     storage: {
-      get: async () => stored,
+      get: async () => (probe?.storageGet ? probe.storageGet() : stored),
       set: async (_key: unknown, value: unknown) => {
         await probe?.storageSet?.(value)
       },
@@ -400,5 +401,41 @@ describe("the reasoning setting RPC", () => {
     expect(await Promise.all([first, second])).toEqual([reasoningOn, reasoningOff])
     expect(written).toEqual([reasoningOn, reasoningOff])
     expect(await rpc.get({})).toEqual(reasoningOff)
+  })
+
+  test("a rejected storage read starts reasoning off and a later write succeeds", async () => {
+    const written: unknown[] = []
+    const probe: Probe = {
+      storageGet: async () => {
+        throw new Error("storage unavailable")
+      },
+      storageSet: async (value) => {
+        written.push(value)
+      },
+    }
+    const hook = await setup(reasoningOn, [reduced], undefined, probe)
+    const rpc = probe.rpc!
+    expect(await rpc.get({})).toEqual(reasoningOff)
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [ordinaryMessage()],
+      }),
+    ).toEqual({ temperature: 0.2 })
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2, reasoningEffort: "low" })
+    expect(await rpc.set({ enabled: true })).toEqual(reasoningOn)
+    expect(await rpc.get({})).toEqual(reasoningOn)
+    expect(written).toEqual([reasoningOn])
+    expect(
+      await optionsAfter(hook, {
+        model: ref("deepseek-v4.1-flash-free"),
+        messages: [sideQuestion()],
+      }),
+    ).toEqual({ temperature: 0.2 })
   })
 })
