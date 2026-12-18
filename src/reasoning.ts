@@ -43,7 +43,8 @@ type Family =
   | "bedrock"
   | "unknown"
 
-const CLAUDE_REASONER = /claude-(?:opus|sonnet|haiku)-(?:3[.-]7|[4-9])/i
+const CLAUDE_REASONER =
+  /claude-(?:(?:opus|sonnet|haiku)-(?:3[.-]7|[4-9])|3[.-]7-(?:opus|sonnet|haiku))/i
 
 const REASONING_MODELS: Partial<Record<Family, RegExp>> = {
   anthropic: CLAUDE_REASONER,
