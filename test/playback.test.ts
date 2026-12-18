@@ -74,6 +74,37 @@ describe("playing an answer", () => {
     expect(playback.text(0)).toBe("he")
   })
 
+  for (const length of [5, 90]) {
+    test(`a ${length}-grapheme answer reveals one grapheme per tick`, () => {
+      const c = clock()
+      const item = turn("x".repeat(length))
+      const playback = createAnswerPlayback(a, () => [item], c.timer)
+      expect(playback.text(0)).toBe("x".repeat(1))
+      for (let shown = 2; shown <= length; shown += 1) {
+        c.tick()
+        expect(playback.text(0)).toBe("x".repeat(shown))
+      }
+      expect(playback.revealing()).toBe(false)
+      expect(c.running()).toBe(false)
+    })
+  }
+
+  for (const length of [91, 100, 179, 180, 181, 900]) {
+    test(`a ${length}-grapheme answer reveals across exactly 90 ticks`, () => {
+      const c = clock()
+      const item = turn("x".repeat(length))
+      const playback = createAnswerPlayback(a, () => [item], c.timer)
+      for (let tick = 1; tick <= 90; tick += 1) {
+        if (tick > 1) c.tick()
+        expect(playback.text(0)).toBe("x".repeat(Math.ceil((length * tick) / 90)))
+        expect(playback.revealing()).toBe(tick < 90)
+      }
+      expect(playback.text(0)).toBe("x".repeat(length))
+      expect(playback.revealing()).toBe(false)
+      expect(c.running()).toBe(false)
+    })
+  }
+
   test("an empty answer shows nothing and never plays", () => {
     const c = clock()
     const item = turn("")
@@ -101,9 +132,9 @@ describe("playing an answer", () => {
     const c = clock()
     const item = turn("e\u0301".repeat(100))
     const playback = createAnswerPlayback(a, () => [item], c.timer)
-    expect(playback.text(0)).toBe("e\u0301e\u0301")
+    expect(playback.text(0)).toBe("e\u0301".repeat(2))
     c.tick()
-    expect(playback.text(0)).toBe("e\u0301".repeat(4))
+    expect(playback.text(0)).toBe("e\u0301".repeat(3))
   })
 
   test("the code-point fallback never splits a surrogate pair", () => {
@@ -133,7 +164,7 @@ describe("one answer, played once", () => {
     playback.text(0)
     expect(c.starts()).toBe(1)
     c.tick()
-    expect(playback.text(0)).toBe("x".repeat(28))
+    expect(playback.text(0)).toBe("x".repeat(27))
   })
 
   test("a window opened over a played answer draws it whole", () => {

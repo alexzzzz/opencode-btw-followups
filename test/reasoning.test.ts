@@ -109,6 +109,41 @@ describe("reasoningOptions", () => {
     ).toEqual({ state: "applied", options: { thinking: { type: "disabled" } } })
   })
 
+  test("an Anthropic Claude 3.7 model disables thinking", () => {
+    expect(
+      off({ providerID: "anthropic", modelID: "claude-3-7-sonnet-20250219" }),
+    ).toEqual({ state: "applied", options: { thinking: { type: "disabled" } } })
+  })
+
+  test("a Claude 3.7 model named family first disables thinking", () => {
+    expect(
+      off({ providerID: "anthropic", modelID: "claude-sonnet-3-7" }),
+    ).toEqual({ state: "applied", options: { thinking: { type: "disabled" } } })
+  })
+
+  test("a Claude 3.7 model on Bedrock disables thinking", () => {
+    expect(
+      off({
+        providerID: "amazon-bedrock",
+        modelID: "anthropic.claude-3-7-sonnet-20250219-v1:0",
+        package: "@opencode/ai/providers/amazon-bedrock",
+      }),
+    ).toEqual({ state: "applied", options: { thinking: { type: "disabled" } } })
+  })
+
+  test("an older Claude 3.5 model stays unsupported", () => {
+    expect(off({ providerID: "anthropic", modelID: "claude-3-5-sonnet-20241022" })).toEqual({
+      state: "unsupported",
+    })
+    expect(
+      off({
+        providerID: "amazon-bedrock",
+        modelID: "anthropic.claude-3-5-sonnet-20241022-v2:0",
+        package: "@opencode/ai/providers/amazon-bedrock",
+      }),
+    ).toEqual({ state: "unsupported" })
+  })
+
   test("a Bedrock model whose effort list has no off value is unsupported", () => {
     expect(
       off({

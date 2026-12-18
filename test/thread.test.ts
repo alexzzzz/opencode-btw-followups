@@ -25,13 +25,11 @@ const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve()
 }
 
-type Call = GenerateCall & { readonly reasoning: boolean }
-
 type Harness = {
   readonly thread: SessionThread
   readonly view: (sessionID: string) => SideState
   readonly published: () => Sides
-  readonly calls: () => readonly Call[]
+  readonly calls: () => readonly GenerateCall[]
   readonly raised: () => readonly string[]
   readonly released: () => readonly string[]
   readonly answer: (text: string) => Promise<void>
@@ -39,7 +37,6 @@ type Harness = {
   readonly deleteSession: (sessionID: string) => void
   readonly setCurrent: (sessionID: string | undefined) => void
   readonly setSpoken: (count: number) => void
-  readonly setReasoning: (value: boolean) => void
   readonly setRaiseThrows: (value: boolean) => void
   readonly unsubscribed: () => boolean
 }
@@ -47,24 +44,22 @@ type Harness = {
 const harness = (): Harness => {
   let published: Sides = new Map()
   const waiting: Deferred<{ text: string }>[] = []
-  const calls: Call[] = []
+  const calls: GenerateCall[] = []
   const raised: string[] = []
   const released: string[] = []
   let deleted: ((sessionID: string) => void) | undefined
   let stopped = false
   let currentID: string | undefined
   let spokenCount = 0
-  let reasoningOn = true
   let raiseThrows = false
 
   const thread = createSessionThread({
-    generate(sessionID, prompt, signal, reasoning) {
-      calls.push({ sessionID, prompt, signal, reasoning })
+    generate(sessionID, prompt, signal) {
+      calls.push({ sessionID, prompt, signal })
       const call = deferred<{ text: string }>()
       waiting.push(call)
       return call.promise
     },
-    reasoning: () => reasoningOn,
     onDeleted(handler) {
       deleted = handler
       return () => {
@@ -114,9 +109,6 @@ const harness = (): Harness => {
     },
     setSpoken: (count) => {
       spokenCount = count
-    },
-    setReasoning: (value) => {
-      reasoningOn = value
     },
     setRaiseThrows: (value) => {
       raiseThrows = value
@@ -197,70 +189,6 @@ describe("one request in flight, in order", () => {
     h.thread.ask(a, "counted")
     await h.answer("counted answer")
     expect(h.view(a).turns[0]?.spokenAt).toBe(7)
-  })
-})
-
-describe("the reasoning setting at send time", () => {
-  test("the first question carries the value the accessor held when it was sent", async () => {
-    const h = harness()
-    h.setReasoning(false)
-    h.thread.ask(a, "one")
-
-    expect(h.calls()[0]?.reasoning).toBe(false)
-    await h.answer("answer one")
-  })
-
-  test("a queued question carries the value current when its own send starts", async () => {
-    const h = harness()
-    h.thread.ask(a, "one")
-    h.thread.ask(a, "two")
-    expect(h.calls()[0]?.reasoning).toBe(true)
-
-    h.setReasoning(false)
-    await h.answer("answer one")
-
-    expect(h.calls()).toHaveLength(2)
-    expect(h.calls()[1]?.reasoning).toBe(false)
-    await h.answer("answer two")
-  })
-
-  test("a request already in flight keeps the value it was sent with", async () => {
-    const h = harness()
-    h.thread.ask(a, "one")
-    h.setReasoning(false)
-
-    expect(h.calls()[0]?.reasoning).toBe(true)
-    await h.answer("answer one")
-    expect(h.calls()[0]?.reasoning).toBe(true)
-  })
-
-  test("a batch of questions asked together carries one value", async () => {
-    const h = harness()
-    h.thread.ask(a, "first")
-    h.thread.ask(a, "second")
-    await h.reject(new Error("model went away"))
-    h.setReasoning(false)
-
-    h.thread.ask(a, "third")
-
-    expect(h.calls()).toHaveLength(2)
-    expect(h.calls()[1]?.reasoning).toBe(false)
-    expect(h.view(a).active).toBe("first\nsecond\nthird")
-    await h.answer("batched answer")
-    expect(h.calls()).toHaveLength(2)
-  })
-
-  test("a retry carries the value current at the retry", async () => {
-    const h = harness()
-    h.thread.ask(a, "first")
-    await h.answer("")
-    h.setReasoning(false)
-
-    h.thread.retry(a)
-
-    expect(h.calls()).toHaveLength(2)
-    expect(h.calls()[1]?.reasoning).toBe(false)
-    await h.answer("retried answer")
   })
 })
 
