@@ -45,16 +45,23 @@ try {
   }
   const states = legacy._blockStates ?? []
   const expected = ["First block.", "- [x] done\n- [ ] todo", "<div>raw <b>html</b></div>"]
-  const base = setup.captureCharFrame().split(RAIL).length - 1
+  const rails = () => setup.captureCharFrame().split(RAIL).length - 1
+  const base = rails()
   for (const index of expected.keys()) {
     const renderable = states[index]?.renderable
     ok(renderable)
+    deepStrictEqual({ index, railBefore: rails() === base }, { index, railBefore: true })
     await setup.mockMouse.moveTo(renderable.x + 2, renderable.y)
     await setup.flush()
-    const shown = setup.captureCharFrame().split(RAIL).length - 1
-    deepStrictEqual({ index, railAdded: shown > base }, { index, railAdded: true })
+    deepStrictEqual(
+      { index, railAdded: rails() === base + renderable.height },
+      { index, railAdded: true },
+    )
     await setup.mockMouse.click(renderable.x + 2, renderable.y)
     await setup.flush()
+    await setup.mockMouse.moveTo(0, setup.renderer.height - 1)
+    await setup.flush()
+    deepStrictEqual({ index, railCleared: rails() === base }, { index, railCleared: true })
   }
   deepStrictEqual(copied, expected)
 } finally {

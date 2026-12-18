@@ -28,8 +28,7 @@ export const createReasoningSettings = (
 
   const load = (): Promise<void> => {
     if (loading) return loading
-    let attempt: Promise<void>
-    attempt = Promise.resolve()
+    loading = Promise.resolve()
       .then(() => adapters.read())
       .then(
         (stored) => {
@@ -40,13 +39,16 @@ export const createReasoningSettings = (
         () => {},
       )
       .finally(() => {
-        if (loading === attempt) loading = undefined
+        loading = undefined
       })
-    loading = attempt
-    return attempt
+    return loading
   }
 
-  const initial = load()
+  const initialRead = load()
+  let initialReadSettled = false
+  initialRead.then(() => {
+    initialReadSettled = true
+  })
 
   const enqueue = (enabled: boolean, seq: number): Promise<void> => {
     const run = async () => {
@@ -67,7 +69,7 @@ export const createReasoningSettings = (
 
   return {
     async toggle() {
-      if (!known && loading !== initial) await load()
+      if (!known && initialReadSettled) await load()
       chosen = true
       const seq = ++latest
       const enabled = !value

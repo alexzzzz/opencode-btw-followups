@@ -663,14 +663,18 @@ single key, and a panel too narrow even for that gets no hint at all.
 
 When the full row does not fit, the whole-row fit gives way in a fixed order. Hints go first as
 before, then the full new-answer notice `↓ n new answers, click to read` compacts to
-`↓ n new`, which keeps the count, stays clickable and jumps to the end with the same highlight;
-the rows-below notice `↓ n below` is already compact. If the row still does not fit, the
-whole-thread copy label is omitted. Omitted labels reserve neither text nor gap width, so the
-remainder keeps its shape. At eighty-eight cells the wide wording and hint tiers are unchanged;
-at sixty the copy label and full notice stay without hints; at forty-four and thirty the compact
-notice stands beside the copy label; at twenty the copy label is gone and the compact notice
-alone fits. The keyboard and command-palette whole-thread copy paths remain available when the
-label is omitted.
+`↓ n new`, which keeps the count, stays clickable and jumps to the end with the same highlight.
+The rows-below notice `↓ n below` is already compact for ordinary counts. At the twenty-cell
+supported width the right notice has thirteen cells after padding and the gap, so a count whose
+compact wording exceeds that budget drops the trailing word instead: `↓ 100000 below` becomes
+`↓ 100000` and `↓ 10000000 new` becomes `↓ 10000000`. The arrow and count stay, and the notice
+stays clickable. If the row still does not fit, the whole-thread copy label is omitted. Omitted
+labels reserve neither text nor gap width, so the remainder keeps its shape. A notice too long
+even alone is dropped rather than clipped. At eighty-eight cells the wide wording and hint tiers
+are unchanged; at sixty the copy label and full notice stay without hints; at forty-four and
+thirty the compact notice stands beside the copy label; at twenty the copy label is gone and the
+compact notice alone fits. The keyboard and command-palette whole-thread copy paths remain
+available when the label is omitted.
 
 A label or hint is never cut short. OpenTUI lays each text out at its own width, so a row that
 runs past its room does not clip, it overlaps: a phone-sized terminal gave the dialog about
@@ -679,8 +683,8 @@ tier needs forty-two. The screenshot that showed it read `nothing to page up/ sc
 That arithmetic is in `src/footer.ts`; the tiers and their fitting are in `src/interaction.ts`,
 and `test/interaction.test.ts` holds both. Its width cases at 20, 30, 44, 60 and 88 cells run
 every mode and both copy labels with full, compact and rows-below notices, assert the composed
-row never exceeds the panel, assert omitted labels add no gap, and pin the clear-warning wording
-at each width.
+row never exceeds the panel, assert omitted labels add no gap, pin the clear-warning wording at
+each width, and cover large counts at the compact-notice boundary.
 
 A hint earns its cells only when the reader cannot reach the key by habit. The wheel is the mouse,
 `PageUp` and `PageDown` turn a page in every pane a terminal draws, `Enter` sends a line in the
@@ -1075,9 +1079,12 @@ document order. The array position is the block index used by `renderBlock`, so 
 its tracked token and renderable pairs by position. Each release-smoke consumer also runs
 `test/fixtures/markdown-pointer.ts` with its installed OpenTUI. The probe renders a completed answer
 through `Turn` whose fixed answer carries a paragraph, a task list with a checked and an unchecked
-item, and an HTML block, then moves the pointer over each block and clicks it. It requires the
-pointer rail and the exact copied text for all three, which checks the legacy and modern renderer
-paths and the task and HTML conversion against their actual host versions.
+item, and an HTML block, then moves the pointer over each block and clicks it. Before each block
+the pointer is moved away and the rail count is required to return to its baseline, then the
+rail is required to add exactly that block's height; each block's assertion therefore cannot pass
+on a rail left by the previous block. It requires the exact copied text for all three, which
+checks the legacy and modern renderer paths and the task and HTML conversion against their actual
+host versions.
 
 ## Install notes
 
