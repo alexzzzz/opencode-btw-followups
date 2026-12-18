@@ -56,8 +56,12 @@ export type SessionThread = {
 
 type Outcome = "answered" | "empty" | "failed" | "dropped"
 
-const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : String(error)
+const NO_MESSAGE = "The side question threw something with no message."
+
+const errorMessage = (error: unknown) => {
+  const message = (error instanceof Error ? error.message : String(error)).trim()
+  return message || NO_MESSAGE
+}
 
 export const createSessionThread = (adapters: ThreadAdapters): SessionThread => {
   let sides: Sides = new Map()
@@ -96,7 +100,7 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
   const unexpected = (sessionID: string | undefined, error: unknown) => {
     failed(
       sessionID,
-      errorMessage(error).trim() || "The side question threw something with no message.",
+      errorMessage(error),
       "/btw did not run",
     )
   }
