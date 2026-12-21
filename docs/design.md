@@ -678,6 +678,13 @@ do not fit wait below under the footer's `â†“ n below`.
   before the turns disappear. Opening a window with a failed first question or a pending queue and
   no completed turns therefore keeps the saved place, and restoration waits until the transcript
   is at least as tall as it was when the place was saved, just as it does for a thread with turns.
+  A transcript that settles at a real shorter height restores the place against the new layout
+  instead of waiting forever: a place saved at the bottom goes to the new bottom and any other
+  saved top clamps to the new maximum scroll position, then the saved place clears. A transcript
+  that fits the viewport settles on the first real measurement, while a zero height or a height
+  still growing between frames keeps waiting. Without that settled-shorter path a wider desktop
+  window or a smaller zoom re-wraps the thread shorter and leaves the place pending forever,
+  which keeps the desktop frame loop requesting frames and blocks bottom following.
 
 The desktop transcript has no native sticky bottom, so its frame loop asks the shared
 `followDecision` in `src/reading.ts` before scrolling to the bottom: only a reader who was
@@ -688,7 +695,9 @@ at after the reveal ends and the rows below the fold stay under the footer's `â†
 short answer that fits still clamps the held position to the furthest scroll and reaches the
 bottom, so it keeps following. A reader parked above, a hand scroll that moved off the bottom
 during a reveal, and a saved reading place waiting to be restored all block a bottom scroll. A
-frame with nothing to follow or restore does not write an unchanged scroll position.
+settled shorter place clears the pending restore, so the frame loop stops requesting frames
+once idle and a later grown transcript follows the bottom again. A frame with nothing to follow
+or restore does not write an unchanged scroll position.
 `test/reading.test.ts` holds the follow decision and the desktop frame scenarios: a long answer
 held through reveal completion, a short answer following the bottom, a parked reader, a
 hand-scroll release, a second answer starting while the first is still revealing, and a fresh

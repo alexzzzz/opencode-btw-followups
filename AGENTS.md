@@ -194,8 +194,12 @@ copies drift.
   window costs the reader the message alone.
 - Write the draft on the way out, which is the question typed and not asked and never the
   question a recall left standing, because a recalled question is one the reader has not
-  decided to ask. Write the reading position too, and put it back only once the transcript is
-  as tall as it was left.
+  decided to ask. Write the reading position too, and put it back once the transcript is as
+  tall as it was left or settles at a real shorter height without still growing; a transcript
+  that fits the viewport settles at once, while a zero or still-growing height waits. A saved
+  bottom goes to the new bottom and any other saved top clamps to the new maximum scroll,
+  because a wider window or smaller zoom re-wraps a thread shorter and a place that never
+  settles keeps the desktop window requesting frames and blocks bottom following.
 - Pass cleanup as the dialog's `onClose` and keep it idempotent, because the host closes its
   own dialog on Escape and Ctrl+C and calls `onClose` for every entry it clears.
 - Take the session from a slot input or a signal rather than from `router.current()`, which is
