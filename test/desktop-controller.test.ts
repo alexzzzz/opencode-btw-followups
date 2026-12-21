@@ -487,6 +487,43 @@ describe("desktop dialog controller mount and frames", () => {
     expect(s.queue.pendingCount()).toBe(0)
   })
 
+  test("a settled shorter transcript restores the clamped top and stops requesting frames", async () => {
+    const s = setup({}, { place: { top: 70, height: 10, scrollHeight: 100 } })
+    s.scroll.setScrollHeight(60)
+    s.controller.mount()
+    await Promise.resolve()
+    s.queue.runId(s.queue.pendingIds()[0]!)
+    expect(s.queue.pendingCount()).toBe(1)
+    expect(s.controller.needsFrame()).toBe(true)
+
+    s.queue.runNext()
+    expect(s.scroll.scrollTop()).toBe(50)
+    expect(s.controller.view().place).toBeUndefined()
+    expect(s.controller.needsFrame()).toBe(false)
+    s.queue.runNext()
+    expect(s.queue.pendingCount()).toBe(0)
+  })
+
+  test("a settled shorter bottom follows a later grown transcript to the bottom again", async () => {
+    const s = setup({}, { place: { top: 90, height: 10, scrollHeight: 100 } })
+    s.scroll.setScrollHeight(60)
+    s.controller.mount()
+    await Promise.resolve()
+    s.queue.runId(s.queue.pendingIds()[0]!)
+    s.queue.runNext()
+    expect(s.scroll.scrollTop()).toBe(50)
+    expect(s.controller.view().place).toBeUndefined()
+    s.queue.runNext()
+    expect(s.queue.pendingCount()).toBe(0)
+
+    s.scroll.setScrollHeight(140)
+    s.controller.scheduleFrame()
+    s.queue.runNext()
+    expect(s.scroll.scrollTop()).toBe(130)
+    s.queue.runNext()
+    expect(s.queue.pendingCount()).toBe(0)
+  })
+
   test("the default frame and resize adapters use host animation frames and ResizeObserver", async () => {
     const globals = globalThis as unknown as {
       requestAnimationFrame?: (callback: () => void) => number
