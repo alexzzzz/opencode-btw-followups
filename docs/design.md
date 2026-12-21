@@ -31,8 +31,8 @@ evidence below was gathered on `@opencode/plugin` 2.0.22 and `@opentui/core` 0.5
 - The dialog host gives a panel no height limit, so the height cap lives here. It is read as
   the window draws rather than captured when the window opens, because a terminal that
   shrinks under an open window has to take the panel down with it. The message count a turn
-  is compared against is read the same way, since the line under the newest answer is about
-  the session as it stands.
+  is compared against is read as the window draws it too, since the line under the newest
+  answer is about the session as it stands.
 - `text.base` and `markdown.text` both resolve to `$hue.neutral.200`, so colour cannot tell
   a question from an answer.
 - `InputRenderable.submit` invokes its listener with `{}`, so a field that owns its value
@@ -771,6 +771,15 @@ One request runs at a time per session. Questions asked while one is out go out 
 next one, numbered by `thread`, so they are answered as a list rather than as one run-together
 question.
 
+Drafts and reading places return through `remember`. A session with no side-state entry takes no
+entry and publishes nothing when its draft is empty, whatever reading place is passed, so opening
+and closing an unused fresh window leaves no residue. A non-empty draft still creates an entry,
+and an existing entry still updates its draft and reading place, including a zero-turn failed or
+pending session whose saved place must survive reopening. Remembering the same draft and the same
+reading measurement publishes no redundant update; reading places compare by value on `top`,
+`height` and `scrollHeight`. `test/thread.test.ts` covers these remembering rules as well as the
+queue lifecycle.
+
 The loop drains the queue once more on its way out, because a question asked in the tick between
 the last answer and the end of the loop finds the session busy, lands in the queue, and would
 otherwise be sent by nothing. The extra drain runs only while the queue is not paused.
@@ -834,6 +843,29 @@ label and `Enter retry` in the footer are enabled only while the queue is paused
 is empty. Asking a new question is the other recovery path, and the placeholder says that it
 resumes the queue. A selection drag holds both retry paths off, like it holds the quick prompts
 and answer copying off.
+
+The spoken-message count a turn is compared against scans the session's cached message list
+(`context.data.session.message`) and counts `user` and `assistant` entries. `src/window.tsx`
+memoizes `sessionMoved` once per side-state change and shares that value across every rendered
+turn, so each turn's `gapBelow` reads the shared boolean instead of rescanning every message on
+every turn. The pure `movedSinceLast` and `gapBelow` rules in `src/state.ts` and the divider
+logic stay unchanged. Typecheck and the manual long-thread pass cover the timing; as with other
+timing work in this repository, the unit suite adds no timing threshold.
+
+## The dialog helpers shared by both windows
+
+The reveal timer and newest-answer text selection, reading-view equality, clear-confirmation
+timer wiring, mode derivation, placeholder text, and retry and clear availability live once in
+`src/dialog.ts`; `sameReadingView` lives in `src/reading.ts`, and `timeoutTimer` in `src/confirm.ts`.
+`createAnswerReveal` returns the playback, `answerText` and `playingTurn`, so both windows read the
+same newest-answer value; `createDialogClearConfirm` supplies the timeout-backed timer;
+`dialogMode`, `dialogPlaceholder`, `canClearThread` and `retryAvailable` own the pure derivations
+both dialogs used to copy. The terminal and desktop dialog components keep their own rendering
+trees, field access, scroll adapters and event bindings, and consume these helpers. No new
+dependency is introduced; the shared module uses the Solid primitives both halves already use.
+`test/dialog.test.ts` holds the helper outputs, `test/reading.test.ts` holds `sameReadingView`, and
+the existing playback, reading, confirmation and interaction tests continue to cover behavior;
+typechecking covers both JSX projects.
 
 ## Reasoning in a side answer
 
@@ -1093,10 +1125,16 @@ The GUI context exposes no reactive session message cache, so the model and reas
 read through the server client: `session.get` supplies the session model and location, and
 `model.list` is read for that location first and falls back to the default catalogue only when
 the location lookup rejects or returns no list. `src/gui-model.ts` holds that lookup and the
-spoken-message count, which calls `message.list` and counts `user` and `assistant` entries. The
-count refreshes when the dialog opens and after each side answer, which is the seam the
-"session behind btw carried on" line reads. The reasoning RPC contract is unchanged and is
-called through `ctx.client.rpc`.
+spoken-message count, which walks every page of `message.list` through its next cursor, counting
+only `user` and `assistant` entries with a bounded page size of 1000; an empty session counts
+zero. A page without a next cursor ends the walk, while a repeated cursor or any failed page makes
+the count unavailable instead of returning a partial total. The tracker keeps the previous count
+when a refresh returns no count, ignores a refresh superseded by a newer sequence number, and
+publishes only when a session's count changes. The count refreshes when the dialog opens and,
+after each side answer, only while that session still has side state. A deleted session removes
+its request sequence and cached count so a late refresh cannot write a result back, while other
+sessions keep theirs. `test/gui-model.test.ts` holds the paging, filtering, failure, ordering and
+deletion rules. The reasoning RPC contract is unchanged and is called through `ctx.client.rpc`.
 
 The dialog body uses DOM elements and host `ctx.ui` components rather than terminal renderables:
 `ctx.ui.Markdown` renders answers, `ctx.ui.Loader` marks the active question, and host buttons
@@ -1104,9 +1142,12 @@ draw actions and the reasoning cell. The transcript is a scrolling div adapted t
 `Scrollbox` interface `src/reading.ts` consumes, with `requestAnimationFrame` driving the hold
 and programmatic scrolls suppressed from the manual-scroll handler. Quick prompts open as a
 floating block over the transcript; while open, a window capture listener takes Escape, the
-arrow keys and Enter so the list answers before the dialog or composer does. The composer is a
-textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field ends,
-and the shared `Delete` confirmation when empty. The `btw` composer pill is the badge for work
+arrow keys and plain Enter so the list answers before the dialog or composer does. Modified
+Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes through to the focused field and host, so
+`Shift+Enter` still adds a line and the host shortcuts keep their meaning; Escape and the arrow
+keys keep their existing list behavior. The composer is a textarea with `Enter` to send,
+`Shift+Enter` for a new line, history recall at the field ends, and the shared `Delete`
+confirmation when empty. The `btw` composer pill is the badge for work
 that is active, queued, or failed while the window is down. The package's `./gui-experimental`
 bundle keeps every package external, because the app provides its own Solid, OpenCode and
 plugin SDK instances.
@@ -1242,9 +1283,10 @@ the height arithmetic that keeps the panel on the terminal, the store that keeps
 session, the recall walk with the 100-question cap and index rebasing after trims, the
 clear-confirmation state machine, the reasoning resolution including Claude 3.7 ids in both naming
 orders, the reasoning settings controller with its retryable initial read, the desktop model
-lookup with its located catalogue fallback and spoken-message count, the whole-thread copy text,
-and the footer's whole-row fitting across narrow and wide panels including the compact notice,
-omitted copy label, minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
+lookup with its located catalogue fallback, the paged whole-session spoken-message count and its
+per-session tracker cleanup, the shared dialog helper outputs and reading-view equality, the
+whole-thread copy text, and the footer's whole-row fitting across narrow and wide panels
+including the compact notice, omitted copy label, minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
 with a fake host and holds the reduced server handoff, including a catalogue that exists only at
 the session's location, a rejected location catalogue falling back to the default one, a present
 location catalogue that lacks the model not falling back, and a rejected initial storage read
@@ -1288,9 +1330,12 @@ the transcript is tall enough.
 
 The desktop GUI half is verified by hand: opening the dialog from `/btw`, the command palette,
 the shortcut, and the composer pill; sending a question, queueing a follow-up, and seeing the
-reveal and spinner; quick prompts by click and keyboard; copy thread, clear confirmation, retry
-after a failed answer, the reasoning toggle, draft and reading-place restore, the new-answer
-notice, and the dialog closing on Escape while the quick list is open only closing the list.
+reveal and spinner; quick prompts by click and keyboard, where plain Enter asks the pick and
+modified Enter passes through to the field and host; copy thread, clear confirmation, retry after
+a failed answer, the reasoning toggle, draft and reading-place restore, the new-answer notice, and
+the dialog closing on Escape while the quick list is open only closing the list. Deleting a
+session drops its spoken count without affecting another session's, and a long thread in a long
+session is checked by hand for terminal input and render responsiveness.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
 a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the
