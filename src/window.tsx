@@ -600,6 +600,7 @@ export function ThreadDialog(props: {
     },
   }
   const playableTurns = createMemo(() => props.state().turns.map((item) => item.turn))
+  const sessionMoved = createMemo(() => props.sessionMoved())
   const playback = createAnswerPlayback(
     props.sessionID,
     () => playableTurns(),
@@ -990,7 +991,7 @@ export function ThreadDialog(props: {
               <Turn
                 question={item.turn.question}
                 answer={() => answerText(index())}
-                carriedOn={() => gapBelow(props.state().turns, index(), props.sessionMoved())}
+                carriedOn={() => gapBelow(props.state().turns, index(), sessionMoved())}
                 anchor={(element) => {
                   if (index() === turnCount() - 1) held = element
                 }}
