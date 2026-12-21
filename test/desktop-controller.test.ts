@@ -21,11 +21,40 @@ const turns = (...answers: string[]) => ({
   })),
 })
 
-const fakeField = (text = "") => {
+const visualRowPositions = (text: string, wrap: number) => {
+  const rows: number[] = []
+  let row = 0
+  let column = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === "\n") {
+      rows[index] = row
+      row += 1
+      column = 0
+      continue
+    }
+    if (column >= wrap) {
+      row += 1
+      column = 0
+    }
+    rows[index] = row
+    column += 1
+  }
+  rows[text.length] = row
+  return { rows, count: row + 1 }
+}
+
+const fakeField = (text = "", wrap = Number.POSITIVE_INFINITY) => {
   let value = text
   let selectionStart = value.length
   let selectionEnd = value.length
   let focused = 0
+  let columns = wrap
+  const visual = (offset: number) => {
+    const positions = visualRowPositions(value, columns)
+    const clamped = Math.max(0, Math.min(offset, value.length))
+    return { row: positions.rows[clamped] ?? positions.count - 1, count: positions.count }
+  }
   const field: DesktopField = {
     get value() {
       return value
@@ -46,6 +75,13 @@ const fakeField = (text = "") => {
       selectionStart = start
       selectionEnd = end
     },
+    isFirstVisualRow(offset: number) {
+      return visual(offset).row === 0
+    },
+    isLastVisualRow(offset: number) {
+      const at = visual(offset)
+      return at.row === at.count - 1
+    },
   }
   return {
     field,
@@ -58,6 +94,9 @@ const fakeField = (text = "") => {
     setSelection: (start: number, end = start) => {
       selectionStart = start
       selectionEnd = end
+    },
+    setWrap: (next: number) => {
+      columns = next
     },
     selection: () => ({ start: selectionStart, end: selectionEnd }),
     focused: () => focused,
@@ -632,7 +671,49 @@ describe("desktop dialog controller composer keys", () => {
     expect(s.calls).toEqual([])
   })
 
-  test("ArrowUp recalls older questions at the start and jumps lines otherwise", () => {
+  test("a wrapped single-line draft moves by visual row and jumps only at the visual edges", () => {
+    const s = setup({}, { asked: ["older"] })
+    s.field.setWrap(20)
+    s.field.setValue("a".repeat(400))
+    s.field.setSelection(250)
+    const up = fakeEvent("ArrowUp")
+    s.controller.onFieldKeyDown(up.event)
+    expect(up.prevented()).toBe(0)
+    expect(s.field.selection()).toEqual({ start: 250, end: 250 })
+
+    const down = fakeEvent("ArrowDown")
+    s.controller.onFieldKeyDown(down.event)
+    expect(down.prevented()).toBe(0)
+    expect(s.field.selection()).toEqual({ start: 250, end: 250 })
+
+    s.field.setSelection(5)
+    const firstRow = fakeEvent("ArrowUp")
+    s.controller.onFieldKeyDown(firstRow.event)
+    expect(firstRow.prevented()).toBe(1)
+    expect(s.field.selection()).toEqual({ start: 0, end: 0 })
+
+    s.field.setSelection(395)
+    const lastRow = fakeEvent("ArrowDown")
+    s.controller.onFieldKeyDown(lastRow.event)
+    expect(lastRow.prevented()).toBe(1)
+    expect(s.field.selection()).toEqual({ start: 400, end: 400 })
+
+    s.field.setSelection(0)
+    const recall = fakeEvent("ArrowUp")
+    s.controller.onFieldKeyDown(recall.event)
+    expect(recall.prevented()).toBe(1)
+    expect(s.field.value()).toBe("older")
+    expect(s.field.selection()).toEqual({ start: 0, end: 0 })
+
+    s.field.setSelection("older".length)
+    const restore = fakeEvent("ArrowDown")
+    s.controller.onFieldKeyDown(restore.event)
+    expect(restore.prevented()).toBe(1)
+    expect(s.field.value()).toBe("a".repeat(400))
+    expect(s.field.selection()).toEqual({ start: 400, end: 400 })
+  })
+
+  test("ArrowUp recalls older questions at the start and moves to the visual-line start otherwise", () => {
     const s = setup({}, { asked: ["older", "newest"] })
     s.field.setValue("draft")
     s.field.setSelection(0)
@@ -668,7 +749,7 @@ describe("desktop dialog controller composer keys", () => {
     expect(laterLine.field.selection()).toEqual({ start: 6, end: 6 })
   })
 
-  test("ArrowDown recalls newer questions at the end and jumps lines otherwise", () => {
+  test("ArrowDown recalls newer questions at the end and moves to the visual-line end otherwise", () => {
     const s = setup({}, { asked: ["older"] })
     s.field.setValue("draft")
     s.field.setSelection(0)
@@ -798,11 +879,12 @@ describe("desktop dialog controller composer keys", () => {
   test("input updates typed state, closes the list and disarms a warning over text", () => {
     const s = setup({}, turns("answer"))
     s.controller.openList()
+    expect(s.field.focused()).toBe(1)
     s.field.setValue("typed")
     s.controller.onInput()
     expect(s.controller.typed()).toBe(true)
     expect(s.controller.listed()).toBe(false)
-    expect(s.field.focused()).toBe(1)
+    expect(s.field.focused()).toBe(2)
 
     s.controller.clearClick()
     expect(s.controller.armed()).toBe(true)

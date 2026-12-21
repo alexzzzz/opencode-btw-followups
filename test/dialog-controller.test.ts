@@ -115,27 +115,45 @@ const setup = (
 }
 
 describe("shared dialog controller list and recall", () => {
-  test("the quick list opens with the first pick, toggles, and focuses only when closing", () => {
+  test("the quick list opens with the first pick, toggles, and focuses the composer on open and close", () => {
     const s = setup()
     s.controller.setChosen(3)
     s.controller.openList()
     expect(s.controller.listed()).toBe(true)
     expect(s.controller.chosen()).toBe(0)
+    expect(s.field.focused()).toBe(1)
 
     s.controller.setChosen(2)
     s.controller.closeList()
     expect(s.controller.listed()).toBe(false)
-    expect(s.field.focused()).toBe(1)
+    expect(s.field.focused()).toBe(2)
 
     s.controller.closeList()
-    expect(s.field.focused()).toBe(1)
+    expect(s.field.focused()).toBe(2)
 
     s.controller.toggleList()
     expect(s.controller.listed()).toBe(true)
     expect(s.controller.chosen()).toBe(0)
+    expect(s.field.focused()).toBe(3)
     s.controller.toggleList()
     expect(s.controller.listed()).toBe(false)
-    expect(s.field.focused()).toBe(2)
+    expect(s.field.focused()).toBe(4)
+  })
+
+  test("openList, toggleList and the open list effect each focus the composer once", () => {
+    const opened = setup()
+    opened.controller.openList()
+    expect(opened.field.focused()).toBe(1)
+
+    const toggled = setup()
+    toggled.controller.toggleList()
+    expect(toggled.controller.listed()).toBe(true)
+    expect(toggled.field.focused()).toBe(1)
+
+    const applied = setup()
+    applied.controller.applyListEffect("open")
+    expect(applied.controller.listed()).toBe(true)
+    expect(applied.field.focused()).toBe(1)
   })
 
   test("list effects open, close and close the window", () => {
@@ -274,9 +292,30 @@ describe("shared dialog controller question flows and clear", () => {
   test("list close does not focus a disposing composer", () => {
     const s = setup()
     s.controller.openList()
+    const before = s.field.focused()
     s.controller.dispose()
     s.controller.closeList()
-    expect(s.field.focused()).toBe(0)
+    expect(s.field.focused()).toBe(before)
+  })
+
+  test("list open does not focus a disposing composer", () => {
+    const opened = setup()
+    opened.controller.dispose()
+    opened.controller.openList()
+    expect(opened.controller.listed()).toBe(true)
+    expect(opened.field.focused()).toBe(0)
+
+    const toggled = setup()
+    toggled.controller.dispose()
+    toggled.controller.toggleList()
+    expect(toggled.controller.listed()).toBe(true)
+    expect(toggled.field.focused()).toBe(0)
+
+    const applied = setup()
+    applied.controller.dispose()
+    applied.controller.applyListEffect("open")
+    expect(applied.controller.listed()).toBe(true)
+    expect(applied.field.focused()).toBe(0)
   })
 
   test("whole-thread copy respects the selection guard", () => {

@@ -19,6 +19,8 @@ export type DesktopField = {
   readonly selectionEnd: number
   focus(): void
   setSelectionRange(start: number, end: number): void
+  isFirstVisualRow(offset: number): boolean
+  isLastVisualRow(offset: number): boolean
 }
 
 export type DesktopScroller = {
@@ -362,7 +364,7 @@ export const createDesktopDialogController = (
         if (core.recall(-1)) event.preventDefault()
         return
       }
-      if (!element.value.slice(0, start).includes("\n")) {
+      if (element.isFirstVisualRow(start)) {
         event.preventDefault()
         element.setSelectionRange(0, 0)
       }
@@ -382,7 +384,7 @@ export const createDesktopDialogController = (
         if (core.recall(1)) event.preventDefault()
         return
       }
-      if (!element.value.slice(end).includes("\n")) {
+      if (element.isLastVisualRow(end)) {
         event.preventDefault()
         element.setSelectionRange(element.value.length, element.value.length)
       }
