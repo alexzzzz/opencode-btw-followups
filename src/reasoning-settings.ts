@@ -77,6 +77,7 @@ export const createReasoningSettings = (
       return enqueue(enabled, seq)
     },
     async prepare() {
+      if (loading) await loading
       if (!known) await load()
       let tail = writes
       await tail
