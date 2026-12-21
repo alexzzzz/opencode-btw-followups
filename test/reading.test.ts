@@ -77,14 +77,13 @@ const desktop = (options: DesktopOptions = {}) => {
     held: boolean,
   ) => {
     const view = reading.view()
-    const grew = scrollHeight > lastHeight
     if (
-      followDecision(
+      followDecision({
         following,
-        grew,
-        playing !== undefined && view.hold,
-        view.place !== undefined,
-      )
+        grew: scrollHeight > lastHeight,
+        hold: playing !== undefined && view.hold,
+        restore: view.place !== undefined,
+      })
     ) {
       box.scrollTo(scrollHeight)
     }
@@ -222,11 +221,11 @@ describe("holding the newest question", () => {
 
 describe("the desktop follow decision", () => {
   test("scrolls to the bottom only while following a grown transcript with no hold or restore", () => {
-    expect(followDecision(true, true, false, false)).toBe(true)
-    expect(followDecision(false, true, false, false)).toBe(false)
-    expect(followDecision(true, false, false, false)).toBe(false)
-    expect(followDecision(true, true, true, false)).toBe(false)
-    expect(followDecision(true, true, false, true)).toBe(false)
+    expect(followDecision({ following: true, grew: true, hold: false, restore: false })).toBe(true)
+    expect(followDecision({ following: false, grew: true, hold: false, restore: false })).toBe(false)
+    expect(followDecision({ following: true, grew: false, hold: false, restore: false })).toBe(false)
+    expect(followDecision({ following: true, grew: true, hold: true, restore: false })).toBe(false)
+    expect(followDecision({ following: true, grew: true, hold: false, restore: true })).toBe(false)
   })
 })
 
@@ -301,6 +300,46 @@ describe("the desktop reading frame", () => {
     state = view.frame(reading, 1, view.atEnd(), state.height, "answer", true)
     expect(view.box.scrollTop).toBe(40)
     expect(view.box.stickyScroll).toBe(true)
+  })
+
+  test("a second answer that starts while the first is still revealing gets its own hold", () => {
+    const view = desktop({ height: 100, scrollHeight: 220, scrollTop: 120, questionTop: 120 })
+    const reading = createReading(undefined, 2)
+    reading.entered(view.box)
+    let state = view.frame(reading, 1, true, 220, "first", true)
+    expect(reading.view().hold).toBe(true)
+    expect(view.box.scrollTop).toBe(120)
+
+    view.grow(260)
+    state = view.frame(reading, 1, state.following, state.height, "first", true)
+    expect(view.box.scrollTop).toBe(120)
+
+    view.setQuestionTop(230)
+    view.grow(400)
+    state = view.frame(reading, 2, state.following, state.height, "second", true)
+    expect(reading.view().hold).toBe(true)
+    expect(view.box.scrollTop).toBe(230)
+  })
+
+  test("a hand scroll during the previous reveal does not stop the next answer holding", () => {
+    const view = desktop({ height: 100, scrollHeight: 220, scrollTop: 120, questionTop: 120 })
+    const reading = createReading(undefined, 2)
+    reading.entered(view.box)
+    let state = view.frame(reading, 1, true, 220, "first", true)
+    expect(reading.view().hold).toBe(true)
+
+    view.scrollTo(20)
+    reading.onScroll(view.box, 1)
+    expect(reading.view().hold).toBe(false)
+    view.grow(260)
+    state = view.frame(reading, 1, view.atEnd(), state.height, "first", true)
+    expect(view.box.scrollTop).toBe(20)
+
+    view.setQuestionTop(230)
+    view.grow(400)
+    state = view.frame(reading, 2, state.following, state.height, "second", true)
+    expect(reading.view().hold).toBe(true)
+    expect(view.box.scrollTop).toBe(230)
   })
 
   test("a fresh answer after a finished hold gets a fresh hold", () => {
