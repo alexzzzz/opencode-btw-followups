@@ -27,6 +27,21 @@ export const retryQuestion = (mode: InteractionMode): boolean => mode.canRetry &
 export const canClearThread = (mode: InteractionMode): boolean =>
   mode.hasTurns && !mode.waiting && !mode.listed && !mode.typed
 
+export type ClearKey = {
+  readonly key: string
+  readonly ctrlKey: boolean
+  readonly shiftKey: boolean
+  readonly altKey: boolean
+  readonly metaKey: boolean
+}
+
+export const unmodifiedDeleteKey = (event: ClearKey): boolean =>
+  event.key === "Delete" &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  !event.altKey &&
+  !event.metaKey
+
 export type ListEffect = "open" | "close" | "close-window"
 
 const ctrlUp = (listed: boolean): ListEffect => (listed ? "close" : "open")

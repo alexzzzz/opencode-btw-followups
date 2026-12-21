@@ -19,6 +19,7 @@ import {
   retryAvailable,
   retryFailedQuestion,
   submitQuestion,
+  unmodifiedDeleteKey,
 } from "../dialog.ts"
 import { belowLabel, copyLabel, countLabel } from "../footer.ts"
 import { reasoningLabel } from "../header.ts"
@@ -353,7 +354,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
       }
       return
     }
-    if (event.key === "Delete") {
+    if (unmodifiedDeleteKey(event)) {
       if (element.value.length > 0) return
       if (!canClearThread(mode())) return
       event.preventDefault()
