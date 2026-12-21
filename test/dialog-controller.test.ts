@@ -253,6 +253,22 @@ describe("shared dialog controller question flows and clear", () => {
     expect(s.calls).toEqual([])
   })
 
+  test("a non-empty submit clears the field while a whitespace-only submit leaves it untouched", () => {
+    const s = setup({}, turns("answer"))
+    s.field.field.setText("  \t ")
+    s.controller.onFieldInput()
+    s.controller.submit("  \t ")
+    expect(s.field.text()).toBe("  \t ")
+    expect(s.controller.typed()).toBe(true)
+    expect(s.calls).toEqual([])
+
+    s.field.field.setText("what changed?")
+    s.controller.submit("what changed?")
+    expect(s.field.text()).toBe("")
+    expect(s.controller.typed()).toBe(false)
+    expect(s.calls).toEqual(["ask:what changed?"])
+  })
+
   test("retry is gated by field text, selection and retry availability", () => {
     const failure = { message: "no answer", question: "question 0" }
     const failed = state({ paused: true, failure, ...turns("answer") })
