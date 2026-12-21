@@ -298,7 +298,9 @@ copies drift.
   host sends its own. Starting the request disarms an armed clear warning.
 - Keep a failed question in the transcript with a `retry question` label, and let `Enter` retry
   it while the composer is empty. Both actions resume the preserved queue and leave the main
-  conversation untouched.
+  conversation untouched. An empty or whitespace-only submit is a no-op: `submitQuestion` returns
+  before disarming the warning, resetting the recall walk, closing the prompt list, scrolling to
+  the end or asking, while retry stays ahead of submit in both windows.
 - Draw no frame of your own. The host draws the panel's frame, and a second box inside it reads
   as a box inside a box; separate a floating part with the raised background and a blank row
   instead. The left rails are lines rather than frames, and they stay.

@@ -675,6 +675,21 @@ describe("desktop dialog controller composer keys", () => {
     expect(s.calls).toEqual(["ask:what changed?"])
   })
 
+  test("plain Enter on an empty or whitespace-only field leaves the warning and scroll alone", () => {
+    for (const draft of ["", "  \n\t "]) {
+      const s = setup({}, turns("answer"))
+      s.field.setValue(draft)
+      s.controller.pressClear()
+      s.scroll.setScrollTop(20)
+      const enter = fakeEvent("Enter")
+      s.controller.onFieldKeyDown(enter.event)
+      expect(enter.prevented()).toBe(1)
+      expect(s.controller.armed()).toBe(true)
+      expect(s.scroll.scrollTop()).toBe(20)
+      expect(s.calls).toEqual([])
+    }
+  })
+
   test("plain Enter on an empty field retries a failed question instead of submitting", () => {
     const failure = { message: "no answer", question: "question 0" }
     const s = setup({}, { paused: true, failure, ...turns("answer") })
