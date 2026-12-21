@@ -2,42 +2,14 @@ import {
   type Accessor,
   createEffect,
   createMemo,
-  createSignal,
   For,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import {
-  askQuickPrompt,
-  canClearThread,
-  createAnswerReveal,
-  createDialogClearConfirm,
-  dialogMode,
-  dialogPlaceholder,
-  recallQuestion,
-  retryAvailable,
-  retryFailedQuestion,
-  submitQuestion,
-  unmodifiedDeleteKey,
-} from "../dialog.ts"
-import { belowLabel, copyLabel, countLabel } from "../footer.ts"
-import { reasoningLabel } from "../header.ts"
-import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "../history.ts"
-import type { InteractionMode } from "../interaction.ts"
-import {
-  QUICK_PROMPTS,
-  applyQuickDecision,
-  quickListDecision,
-  quickMarker,
-} from "../quick.ts"
-import {
-  createReading,
-  followDecision,
-  sameReadingView,
-  type Scrollbox,
-} from "../reading.ts"
+import { createDesktopDialogController } from "../desktop-controller.ts"
+import { QUICK_PROMPTS } from "../quick.ts"
 import { type ReasoningState } from "../reasoning.ts"
 import { gapBelow, movedSinceLast, type Failure, type Reading, type SideState } from "../state.ts"
 
@@ -96,446 +68,56 @@ function TurnView(props: {
 
 export function ThreadDialog(props: ThreadDialogProps) {
   const ctx = props.ctx
-  let field: HTMLTextAreaElement | undefined
-  let scroller: HTMLDivElement | undefined
-  let held: HTMLDivElement | undefined
-  let disposing = false
-  let frame = 0
-  let started = false
-  let suppressScroll = false
-  let sticky = true
-  let following = false
-  let lastHeight = 0
-  let resizeObserver: ResizeObserver | undefined
-
-  const reading = createReading(props.state().place, props.state().turns.length)
-  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameReadingView })
-  const sync = () => setReadingView(reading.view())
-
-  const scrollBoxTo = (element: HTMLDivElement, top: number) => {
-    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight)
-    const target = Math.max(0, Math.min(maxScrollTop, Math.round(top)))
-    if (Math.round(element.scrollTop) === target) return
-    suppressScroll = true
-    element.scrollTop = target
-    requestAnimationFrame(() => {
-      suppressScroll = false
-    })
-  }
-
-  const adapter: Scrollbox = {
-    get scrollTop() {
-      return scroller?.scrollTop ?? 0
-    },
-    get height() {
-      return scroller?.clientHeight ?? 0
-    },
-    get scrollHeight() {
-      return scroller?.scrollHeight ?? 0
-    },
-    get screenY() {
-      if (!held || !held.isConnected) return 0
-      return held.getBoundingClientRect().top
-    },
-    get viewport() {
-      return { screenY: scroller?.getBoundingClientRect().top ?? 0 }
-    },
-    get stickyScroll() {
-      return sticky
-    },
-    set stickyScroll(value: boolean) {
-      sticky = value
-    },
-    scrollTo(top: number) {
-      if (scroller) scrollBoxTo(scroller, top)
-    },
-  }
-  const box = (): Scrollbox | undefined => (scroller ? adapter : undefined)
-  const heldConnected = () => held !== undefined && held.isConnected
-  const atEnd = () => {
-    if (!scroller) return true
-    return scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
-  }
-
-  const { playback, answerText, playingTurn } = createAnswerReveal(
-    props.sessionID,
-    () => props.state(),
-  )
+  const controller = createDesktopDialogController({
+    sessionID: props.sessionID,
+    state: () => props.state(),
+    selecting: props.selecting,
+    modelName: () => props.modelName(),
+    reasoning: () => props.reasoning(),
+    ask: (question) => props.ask(question),
+    retry: () => props.retry(),
+    clear: () => props.clear(),
+    copy: () => props.copy(),
+    close: () => props.close(),
+    onClosed: (draft, place) => props.onClosed(draft, place),
+  })
   const sessionMoved = createMemo(() => movedSinceLast(props.state().turns, props.spoken()))
 
-  const [typed, setTyped] = createSignal(false)
-  const [listed, setListed] = createSignal(false)
-  const [chosen, setChosen] = createSignal(0)
-  const [browse, setBrowse] = createSignal<Browse>(NOT_BROWSING)
-  const [armed, setArmed] = createSignal(false)
-
-  const clearing = createDialogClearConfirm({
-    count: () => props.state().turns.length,
-    clear: () => {
-      playback.stop()
-      held = undefined
-      reading.clear()
-      props.clear()
-      sync()
-    },
-    onArmed: setArmed,
+  createEffect(() => {
+    props.state()
+    controller.scheduleFrame()
   })
 
-  const turnCount = () => props.state().turns.length
-  const mode = (): InteractionMode =>
-    dialogMode(props.state(), typed(), listed(), readingView())
-
-  function closeList() {
-    if (!listed()) return
-    setListed(false)
-    if (!disposing) field?.focus()
-  }
-
-  function openList() {
-    setChosen(0)
-    setListed(true)
-  }
-
-  function toggleList() {
-    if (listed()) closeList()
-    else openList()
-  }
-
-  function scrollToEnd() {
-    const element = scroller
-    if (!element) return
-    sticky = true
-    scrollBoxTo(element, element.scrollHeight)
-    reading.onScroll(adapter, turnCount())
-    following = atEnd()
-    sync()
-    scheduleFrame()
-  }
-
-  function onScroll() {
-    if (suppressScroll) return
-    const element = scroller
-    if (!element) return
-    sticky = atEnd()
-    reading.onScroll(adapter, turnCount())
-    following = atEnd()
-    sync()
-  }
-
-  function needsFrame() {
-    const view = reading.view()
-    return playingTurn() !== undefined || view.hold || view.place !== undefined
-  }
-
-  function scheduleFrame() {
-    if (disposing || !started || frame !== 0) return
-    frame = requestAnimationFrame(tickFrame)
-  }
-
-  function tickFrame() {
-    frame = 0
-    if (disposing) return
-    const element = scroller
-    if (!element) return
-    const height = element.scrollHeight
-    const grew = height > lastHeight
-    lastHeight = height
-    const playing = playingTurn()
-    const view = reading.view()
-    if (
-      followDecision({
-        following,
-        grew,
-        hold: playing !== undefined && view.hold,
-        restore: view.place !== undefined,
-      })
-    ) {
-      scrollBoxTo(element, element.scrollHeight)
-    }
-    reading.onFrame(adapter, turnCount(), playing, heldConnected())
-    following = atEnd()
-    sync()
-    if (needsFrame()) scheduleFrame()
-  }
-
-  function recall(direction: -1 | 1): boolean {
-    const element = field
-    if (!element) return false
-    const move = recalled(
-      props.state().asked,
-      browse(),
-      direction,
-      element.value,
-      element.selectionStart,
-    )
-    return recallQuestion(move, {
-      disarm: clearing.disarm,
-      setBrowse,
-      setText: (text) => {
-        element.value = text
-      },
-      setCursor: (cursor) => element.setSelectionRange(cursor, cursor),
-      setTyped,
-    })
-  }
-
-  function askQuick(question: string) {
-    askQuickPrompt(
-      {
-        selecting: props.selecting,
-        disarm: clearing.disarm,
-        closeList,
-        scrollToEnd,
-        ask: props.ask,
-      },
-      question,
-    )
-  }
-
-  function submit() {
-    const element = field
-    if (!element) return
-    const question = element.value
-    element.value = ""
-    setTyped(false)
-    submitQuestion(
-      {
-        disarm: clearing.disarm,
-        resetBrowse: () => setBrowse(NOT_BROWSING),
-        closeList,
-        scrollToEnd,
-        ask: props.ask,
-      },
-      question,
-    )
-  }
-
-  function retryFailed(): boolean {
-    return retryFailedQuestion({
-      fieldText: () => field?.value ?? "",
-      selecting: props.selecting,
-      state: () => props.state(),
-      mode,
-      disarm: clearing.disarm,
-      resetBrowse: () => setBrowse(NOT_BROWSING),
-      closeList,
-      scrollToEnd,
-      retry: props.retry,
-    })
-  }
-
-  function clearClick() {
-    clearing.press()
-    clearing.release()
-  }
-
-  function onInput() {
-    const element = field
-    if (!element) return
-    setTyped(element.value.length > 0)
-    closeList()
-    if (element.value.length > 0) clearing.disarm()
-  }
-
-  function onFieldKeyDown(event: KeyboardEvent) {
-    if (event.isComposing) return
-    const element = field
-    if (!element) return
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      if (listed()) return
-      event.preventDefault()
-      if (element.value.length === 0 && retryFailed()) return
-      submit()
-      return
-    }
-    if (
-      event.key === "ArrowUp" &&
-      !event.shiftKey &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      if (listed()) return
-      const start = element.selectionStart
-      if (start !== element.selectionEnd) return
-      if (start === 0) {
-        if (recall(-1)) event.preventDefault()
-        return
-      }
-      if (!element.value.slice(0, start).includes("\n")) {
-        event.preventDefault()
-        element.setSelectionRange(0, 0)
-      }
-      return
-    }
-    if (
-      event.key === "ArrowDown" &&
-      !event.shiftKey &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey
-    ) {
-      if (listed()) return
-      const end = element.selectionEnd
-      if (element.selectionStart !== end) return
-      if (end === element.value.length) {
-        if (recall(1)) event.preventDefault()
-        return
-      }
-      if (!element.value.slice(end).includes("\n")) {
-        event.preventDefault()
-        element.setSelectionRange(element.value.length, element.value.length)
-      }
-      return
-    }
-    if (unmodifiedDeleteKey(event)) {
-      if (element.value.length > 0) return
-      if (!canClearThread(mode())) return
-      event.preventDefault()
-      clearing.press({ repeated: event.repeat })
-    }
-  }
-
-  function onRootKeyDown(event: KeyboardEvent) {
-    if (event.isComposing) return
-    if (!event.ctrlKey || event.altKey || event.metaKey) return
-    if (event.key === "ArrowUp") {
-      event.preventDefault()
-      event.stopPropagation()
-      toggleList()
-      return
-    }
-    if (event.key === "ArrowDown") {
-      event.preventDefault()
-      event.stopPropagation()
-      if (listed()) closeList()
-      else props.close()
-    }
-  }
-
-  function onRootKeyUp(event: KeyboardEvent) {
-    if (event.key === "Delete") clearing.release()
-  }
-
-  const placeholder = () => dialogPlaceholder(props.state())
-  const thinkingText = () =>
-    props.modelName() ? `${props.modelName()} is thinking...` : "thinking..."
-  const countText = () => countLabel(turnCount(), props.state().pending.length)
-  const reasoningText = () => reasoningLabel(props.reasoning(), "full")
-  const canClear = () => canClearThread(mode())
-  const clearWarning = () => {
-    const count = turnCount()
-    return count === 1 ? "click again to clear 1 question" : `click again to clear ${count} questions`
-  }
-  const notice = () => {
-    const view = readingView()
-    return belowLabel(view.newAnswers, view.below)
-  }
+  createEffect(() => {
+    controller.onAnswerCount(props.state().turns.length)
+  })
 
   createEffect(() => {
-    if (!listed()) return
-    const handler = (event: KeyboardEvent) => {
-      if (event.isComposing) return
-      const decision = quickListDecision(event, chosen(), QUICK_PROMPTS)
-      if (decision === undefined) return
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      applyQuickDecision(decision, QUICK_PROMPTS, {
-        chosen,
-        choose: (index) => setChosen(index),
-        closeList,
-        ask: askQuick,
-      })
-    }
+    if (!controller.listed()) return
+    const handler = (event: KeyboardEvent) => controller.onListKeyDown(event)
     window.addEventListener("keydown", handler, true)
     onCleanup(() => window.removeEventListener("keydown", handler, true))
   })
 
-  createEffect(() => {
-    props.state()
-    scheduleFrame()
-  })
-
-  createEffect(() => {
-    const count = turnCount()
-    if (count === 0) {
-      reading.onAnswer(count, box())
-      sync()
-      scheduleFrame()
-      return
-    }
-    queueMicrotask(() => {
-      if (disposing) return
-      reading.onAnswer(count, box())
-      sync()
-      scheduleFrame()
-    })
-  })
-
   onMount(() => {
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      if (disposing) return
-      reading.entered(box())
-      sticky = atEnd()
-      following = atEnd()
-      lastHeight = scroller?.scrollHeight ?? 0
-      started = true
-      sync()
-      if (typeof ResizeObserver === "function" && scroller) {
-        resizeObserver = new ResizeObserver(() => scheduleFrame())
-        resizeObserver.observe(scroller)
-        const inner = scroller.firstElementChild
-        if (inner) resizeObserver.observe(inner)
-      }
-      if (needsFrame()) scheduleFrame()
-    })
-    queueMicrotask(() => {
-      if (disposing) return
-      field?.focus()
-      if (field && props.state().draft) {
-        field.value = props.state().draft
-        setTyped(field.value.length > 0)
-      }
-    })
+    controller.mount()
   })
 
   onCleanup(() => {
-    disposing = true
-    if (frame) cancelAnimationFrame(frame)
-    frame = 0
-    resizeObserver?.disconnect()
-    resizeObserver = undefined
-    playback.stop()
-    clearing.disarm()
-    const draft = draftOnClose(browse(), field?.value ?? "")
-    const place = scroller
-      ? {
-          top: Math.round(scroller.scrollTop),
-          height: scroller.clientHeight,
-          scrollHeight: scroller.scrollHeight,
-        }
-      : reading.view().place
-    props.onClosed(draft, place)
+    controller.dispose()
   })
 
   return (
     <ctx.ui.Dialog title="btw" description="Side questions stay out of the conversation." size="x-large">
-      <div class="btw-root" onKeyDown={onRootKeyDown} onKeyUp={onRootKeyUp}>
+      <div class="btw-root" onKeyDown={controller.onRootKeyDown} onKeyUp={controller.onRootKeyUp}>
         <header class="btw-header">
           <span class="btw-title">btw</span>
-          <Show when={countText()}>
-            <span class="btw-muted">{countText()}</span>
+          <Show when={controller.countText()}>
+            <span class="btw-muted">{controller.countText()}</span>
           </Show>
           <span class="btw-spacer" />
-          <ctx.ui.Button variant="ghost-muted" size="small" onClick={toggleList}>
-            {quickMarker(QUICK_PROMPTS.length, listed())}
+          <ctx.ui.Button variant="ghost-muted" size="small" onClick={controller.toggleList}>
+            {controller.marker()}
           </ctx.ui.Button>
           <ctx.ui.Button
             variant="ghost-muted"
@@ -544,23 +126,25 @@ export function ThreadDialog(props: ThreadDialogProps) {
             disabled={!props.canToggleReasoning()}
             onClick={props.onReasoning}
           >
-            {reasoningText()}
+            {controller.reasoningText()}
           </ctx.ui.Button>
         </header>
 
         <div class="btw-body">
-          <Show when={listed()}>
+          <Show when={controller.listed()}>
             <div class="btw-quick" role="listbox" aria-label="Quick prompts">
               <For each={QUICK_PROMPTS}>
                 {(prompt, index) => (
                   <button
                     type="button"
                     class="btw-quick-row"
-                    classList={{ "btw-quick-picked": chosen() === index() }}
+                    classList={{ "btw-quick-picked": controller.chosen() === index() }}
                     role="option"
-                    aria-selected={chosen() === index()}
-                    onMouseEnter={() => setChosen(index())}
-                    onClick={() => askQuick(prompt)}
+                    aria-selected={controller.chosen() === index()}
+                    onMouseEnter={() => controller.setChosen(index())}
+                    onClick={() => {
+                      controller.askQuick(prompt)
+                    }}
                   >
                     <span class="btw-quick-number">{`${index() + 1}.`}</span>
                     <span>{prompt}</span>
@@ -573,9 +157,9 @@ export function ThreadDialog(props: ThreadDialogProps) {
           <div
             class="btw-transcript"
             ref={(element) => {
-              scroller = element
+              controller.attachScroller(element)
             }}
-            onScroll={onScroll}
+            onScroll={controller.onScroll}
           >
             <div class="btw-transcript-inner">
               <For each={props.state().turns}>
@@ -583,12 +167,12 @@ export function ThreadDialog(props: ThreadDialogProps) {
                   <TurnView
                     ctx={ctx}
                     question={item.turn.question}
-                    answer={() => answerText(index())}
+                    answer={() => controller.answerText(index())}
                     carriedOn={() =>
                       gapBelow(props.state().turns, index(), sessionMoved())
                     }
                     anchor={(element) => {
-                      if (index() === turnCount() - 1) held = element
+                      if (index() === controller.turnCount() - 1) controller.attachHeld(element)
                     }}
                   />
                 )}
@@ -600,7 +184,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
                     <TurnView ctx={ctx} question={active()} />
                     <div class="btw-thinking">
                       <ctx.ui.Loader size="small" />
-                      <span>{thinkingText()}</span>
+                      <span>{controller.thinkingText()}</span>
                     </div>
                   </div>
                 )}
@@ -620,13 +204,13 @@ export function ThreadDialog(props: ThreadDialogProps) {
                     <Show when={failure().question}>
                       <span class="btw-muted">{`Asked: ${failure().question}`}</span>
                     </Show>
-                    <Show when={retryAvailable(props.state(), mode())}>
+                    <Show when={controller.retryAvailable()}>
                       <ctx.ui.Button
                         variant="neutral"
                         size="small"
                         icon="outline-rotate-clockwise"
                         onClick={() => {
-                          retryFailed()
+                          controller.retryFailed()
                         }}
                       >
                         Retry question
@@ -642,13 +226,13 @@ export function ThreadDialog(props: ThreadDialogProps) {
         <div class="btw-composer">
           <textarea
             ref={(element) => {
-              field = element
+              controller.attachField(element)
             }}
             rows={2}
             aria-label="Side question"
-            placeholder={placeholder()}
-            onInput={onInput}
-            onKeyDown={onFieldKeyDown}
+            placeholder={controller.placeholder()}
+            onInput={controller.onInput}
+            onKeyDown={controller.onFieldKeyDown}
           />
           <div class="btw-composer-bar">
             <span class="btw-hint">Enter sends · Shift+Enter adds a line</span>
@@ -656,8 +240,8 @@ export function ThreadDialog(props: ThreadDialogProps) {
               variant="submit"
               size="small"
               icon="arrow-up"
-              disabled={!typed()}
-              onClick={submit}
+              disabled={!controller.typed()}
+              onClick={controller.submit}
             >
               Send
             </ctx.ui.Button>
@@ -665,36 +249,34 @@ export function ThreadDialog(props: ThreadDialogProps) {
         </div>
 
         <div class="btw-footer">
-          <Show when={turnCount() > 0}>
+          <Show when={controller.turnCount() > 0}>
             <ctx.ui.Button
               variant="ghost-muted"
               size="small"
               icon="copy"
-              onClick={() => {
-                if (!props.selecting()) props.copy()
-              }}
+              onClick={controller.copyThread}
             >
-              {copyLabel(turnCount())}
+              {controller.copyText()}
             </ctx.ui.Button>
           </Show>
-          <Show when={canClear()}>
+          <Show when={controller.canClear()}>
             <ctx.ui.Button
-              variant={armed() ? "danger" : "ghost-muted"}
+              variant={controller.armed() ? "danger" : "ghost-muted"}
               size="small"
               icon="trash"
-              onClick={clearClick}
+              onClick={controller.clearClick}
             >
-              {armed() ? clearWarning() : "clear thread"}
+              {controller.armed() ? controller.clearWarning() : "clear thread"}
             </ctx.ui.Button>
           </Show>
-          <Show when={notice()}>
+          <Show when={controller.notice()}>
             <ctx.ui.Button
               variant="ghost"
               size="small"
-              class={readingView().newAnswers > 0 ? "btw-accent btw-footer-right" : "btw-footer-right"}
-              onClick={scrollToEnd}
+              class={controller.view().newAnswers > 0 ? "btw-accent btw-footer-right" : "btw-footer-right"}
+              onClick={controller.scrollToEnd}
             >
-              {notice()}
+              {controller.notice()}
             </ctx.ui.Button>
           </Show>
         </div>

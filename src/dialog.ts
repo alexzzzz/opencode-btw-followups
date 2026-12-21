@@ -4,6 +4,7 @@ import {
   timeoutTimer,
   type ClearConfirm,
   type ClearConfirmOptions,
+  type ClearTimer,
 } from "./confirm.ts"
 import { retryQuestion, type InteractionMode } from "./interaction.ts"
 import type { Browse, Recall } from "./history.ts"
@@ -24,22 +25,29 @@ export type AnswerReveal = {
   readonly playingTurn: () => PlayableTurn | undefined
 }
 
+const hostInterval = (): Timer => ({
+  every(ms, tick) {
+    const id = setInterval(tick, ms)
+    return () => clearInterval(id)
+  },
+})
+
 export const createAnswerReveal = (
   sessionID: string,
   state: () => SideState,
+  timer: Timer = hostInterval(),
 ): AnswerReveal => {
   const [revealed, setRevealed] = createSignal(0)
-  const timer: Timer = {
+  const ticker: Timer = {
     every(ms, tick) {
-      const id = setInterval(() => {
+      return timer.every(ms, () => {
         tick()
         setRevealed((n) => n + 1)
-      }, ms)
-      return () => clearInterval(id)
+      })
     },
   }
   const playableTurns = createMemo(() => state().turns.map((item) => item.turn))
-  const playback = createAnswerPlayback(sessionID, () => playableTurns(), timer)
+  const playback = createAnswerPlayback(sessionID, () => playableTurns(), ticker)
   const answerText = (index: number) => {
     const turns = playableTurns()
     const answer = turns[index]?.answer ?? ""
@@ -56,7 +64,8 @@ export const createAnswerReveal = (
 
 export const createDialogClearConfirm = (
   options: Omit<ClearConfirmOptions, "timer">,
-): ClearConfirm => createClearConfirm({ ...options, timer: timeoutTimer() })
+  timer: ClearTimer = timeoutTimer(),
+): ClearConfirm => createClearConfirm({ ...options, timer })
 
 export const dialogMode = (
   state: SideState,
