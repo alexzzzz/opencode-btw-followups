@@ -126,9 +126,7 @@ export function ThreadDialog(props: {
     controller.mount()
   })
 
-  createEffect(() => {
-    controller.onAnswerCount(props.state().turns.length)
-  })
+  controller.trackAnswerCount(() => props.state().turns.length)
 
   onCleanup(() => {
     context.renderer.off("frame", controller.frameHold)

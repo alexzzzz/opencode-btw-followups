@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import type { ClearConfirm, ClearPress, ClearTimer } from "./confirm.ts"
 import {
   askQuickPrompt,
@@ -11,6 +11,7 @@ import {
   retryAvailable,
   retryFailedQuestion,
   submitQuestion,
+  thinkingLabel,
   type AnswerReveal,
 } from "./dialog.ts"
 import { countLabel } from "./footer.ts"
@@ -41,14 +42,17 @@ export type DialogControllerOptions = {
   readonly field: () => ComposerField | undefined
   readonly scroll: () => Scrollbox | undefined
   readonly selecting: () => boolean
+  readonly modelName: () => string | undefined
   readonly ask: (question: string) => void
   readonly retry: () => void
   readonly clear: () => void
+  readonly copy: () => void
   readonly close: () => void
   readonly remember: (draft: string, place: Reading | undefined) => void
   readonly revealTimer?: Timer | undefined
   readonly clearTimer?: ClearTimer | undefined
   readonly recallSetsTyped?: boolean | undefined
+  readonly restoreSetsTyped?: boolean | undefined
   readonly clearHeld?: (() => void) | undefined
   readonly releaseRefs?: (() => void) | undefined
   readonly beforeDispose?: (() => void) | undefined
@@ -72,6 +76,7 @@ export type DialogController = {
   readonly turnCount: () => number
   readonly mode: () => InteractionMode
   readonly placeholder: () => string
+  readonly thinkingText: () => string
   readonly countText: () => string
   readonly retryAvailable: () => boolean
   readonly listed: () => boolean
@@ -98,6 +103,8 @@ export type DialogController = {
   readonly pressClear: (event?: ClearPress) => void
   readonly releaseClear: () => void
   readonly disarmClear: () => void
+  readonly copyThread: () => void
+  readonly mountComposer: () => void
   readonly onFieldInput: () => void
   readonly resetBrowse: () => void
   readonly enterTranscript: () => void
@@ -105,6 +112,7 @@ export type DialogController = {
   readonly onScroll: () => void
   readonly holdFrame: (held: boolean) => void
   readonly onAnswerCount: (count: number) => void
+  readonly trackAnswerCount: (count: () => number) => void
   readonly defer: (run: () => void) => void
   readonly dispose: () => void
 }
@@ -247,6 +255,28 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     deferUnlessDisposed(() => disposing, run)
   }
 
+  const copyThread = () => {
+    if (!options.selecting()) options.copy()
+  }
+
+  const mountComposer = () => {
+    defer(() => {
+      const field = options.field()
+      if (!field) return
+      field.focus()
+      const draft = state().draft
+      if (!draft) return
+      field.setText(draft)
+      if (options.restoreSetsTyped === true) setTyped(draft.length > 0)
+    })
+  }
+
+  const trackAnswerCount = (count: () => number) => {
+    createEffect(() => {
+      onAnswerCount(count())
+    })
+  }
+
   const dispose = () => {
     if (disposing) return
     disposing = true
@@ -330,6 +360,7 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     turnCount,
     mode,
     placeholder: () => dialogPlaceholder(state()),
+    thinkingText: () => thinkingLabel(options.modelName()),
     countText: () => countLabel(turnCount(), state().pending.length),
     retryAvailable: () => retryAvailable(state(), mode()),
     listed,
@@ -359,6 +390,8 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     pressClear: (event) => clearing.press(event),
     releaseClear: () => clearing.release(),
     disarmClear: () => clearing.disarm(),
+    copyThread,
+    mountComposer,
     onFieldInput,
     resetBrowse,
     enterTranscript,
@@ -366,6 +399,7 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     onScroll,
     holdFrame,
     onAnswerCount,
+    trackAnswerCount,
     defer,
     dispose,
   }
