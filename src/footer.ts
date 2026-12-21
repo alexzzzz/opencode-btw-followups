@@ -1,4 +1,4 @@
-import { hints, type Hint, type InteractionMode } from "./interaction.ts"
+import { hintWidth, hints, type Hint, type InteractionMode } from "./interaction.ts"
 
 export const FOOTER_GAP = 3
 
@@ -41,9 +41,6 @@ export const clearLabel = (answered: number, panelWidth: number) => {
   if (panelWidth >= short.length + 2 * FOOTER_PAD) return short
   return "delete again"
 }
-
-const hintWidth = (tier: readonly Hint[]) =>
-  tier.reduce((width, [key, rest]) => width + key.length + rest.length, 0)
 
 const labelsWidth = (copy: string, right: string) =>
   2 * FOOTER_PAD + copy.length + right.length + FOOTER_GAP * ((copy ? 1 : 0) + (right ? 1 : 0))
