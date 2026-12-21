@@ -1,10 +1,11 @@
 // Builds the entrypoints the package exports.
 //
-// The terminal half is JSX, and a JSX file only loads when something compiles it.
-// OpenCode compiles it when it loads a plugin from a directory, but a package
-// installed from npm has to load without help, so the JSX is compiled here instead
-// and the package ships plain JavaScript. Verified by importing the built files from
-// a bare Bun process with no JSX transform configured.
+// The terminal and GUI halves are JSX, and a JSX file only loads when something compiles it.
+// OpenCode compiles it when it loads a plugin from a directory, but a package installed from npm
+// has to load without help, so the JSX is compiled here instead and the package ships plain
+// JavaScript. Verified by importing the built files from a bare Bun process with no JSX transform
+// configured. The desktop app evaluates the GUI bundle as CommonJS text, so that half is emitted
+// as CommonJS and keeps every package external, because the app provides its own instances.
 //
 // The peers stay external. OpenCode provides them at runtime, and bundling a second
 // copy of the renderer into the package would give the plugin a different set of
@@ -63,5 +64,19 @@ await build({
   outfile: "dist/tui.js",
   plugins: [
     solidPlugin({ solid: { generate: "universal", moduleName: "@opentui/solid", delegateEvents: false } }),
+  ],
+})
+
+await build({
+  bundle: true,
+  format: "cjs",
+  platform: "node",
+  target: "esnext",
+  packages: "external",
+  logLevel: "info",
+  entryPoints: ["src/gui/index.tsx"],
+  outfile: "dist/gui-experimental.cjs",
+  plugins: [
+    solidPlugin({ solid: { generate: "dom", moduleName: "solid-js/web" } }),
   ],
 })

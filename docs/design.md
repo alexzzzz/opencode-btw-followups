@@ -1056,6 +1056,63 @@ server hook, storage key and RPC contract stay unchanged.
 `src/reasoning.ts` carries no comment. Each row's reason is above, beside the protocol schema
 that declares the option, and a comment in the module would be a second copy of that fact.
 
+## The desktop GUI half
+
+The desktop app loads a plugin's GUI as a prebuilt CommonJS bundle. The package exports it as
+`./gui-experimental` (`dist/gui-experimental.cjs`), and a local plugin directory without
+`exports` is read from `gui-experimental.cjs` at its root, as `@opencode/plugin/host` resolves
+both forms. The host assigns the server plugin's id, so the GUI bundle declares no id of its own.
+`scripts/deploy.mjs` copies the built bundle beside the terminal sources in the config plugin
+directory, and `bun run deploy` runs the build first so that copy is current. A directory plugin
+without the bundle still runs in the terminal and simply has no GUI half.
+
+The GUI entry is `src/gui/index.tsx`, a `Plugin.define({ setup })` from `@opencode/plugin/gui`.
+The window setup runs once per desktop window and keeps its own threads in memory, keyed by
+session id, like the terminal half. The main process evaluates the same bundle with inert
+window-module placeholders, so the module top level touches no DOM and only `setup` is declared.
+The GUI reuses `createSessionThread`, `createAnswerPlayback`, `createReading`, the history walk,
+the clear-confirmation state machine, the reasoning resolver and settings controller, and the
+quick prompt list, so queueing, failure, retry, reveal, draft restore, reading hold, and the
+two-step clear follow the same rules as the terminal window.
+
+The window is opened through `ctx.dialogs.open` and renders `ctx.ui.Dialog` at `x-large`. The
+host closes the dialog on Escape or an outside click without a callback, so `ThreadDialog`'s
+`onCleanup` reports the draft and reading place through `onClosed`. A dialog token keeps an old
+dialog's cleanup from clearing a newer window, and a deleted session marks its token to skip
+`remember` because the session state is about to be forgotten. A request in flight keeps
+draining while the dialog is down, and an answer raises the dialog only when the reader is in
+that session and no dialog is already open.
+
+The GUI context exposes no reactive session message cache, so the model and reasoning state are
+read through the server client: `session.get` supplies the session model and location, and
+`model.list` is read for that location first and falls back to the default catalogue only when
+the location lookup rejects or returns no list. `src/gui-model.ts` holds that lookup and the
+spoken-message count, which calls `message.list` and counts `user` and `assistant` entries. The
+count refreshes when the dialog opens and after each side answer, which is the seam the
+"session behind btw carried on" line reads. The reasoning RPC contract is unchanged and is
+called through `ctx.client.rpc`.
+
+The dialog body uses DOM elements and host `ctx.ui` components rather than terminal renderables:
+`ctx.ui.Markdown` renders answers, `ctx.ui.Loader` marks the active question, and host buttons
+draw actions and the reasoning cell. The transcript is a scrolling div adapted to the same
+`Scrollbox` interface `src/reading.ts` consumes, with `requestAnimationFrame` driving the hold
+and programmatic scrolls suppressed from the manual-scroll handler. Quick prompts open as a
+floating block over the transcript; while open, a window capture listener takes Escape, the
+arrow keys and Enter so the list answers before the dialog or composer does. The composer is a
+textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field ends,
+and the shared `Delete` confirmation when empty. The `btw` composer pill is the badge for work
+that is active, queued, or failed while the window is down. The package's `./gui-experimental`
+bundle keeps every package external, because the app provides its own Solid, OpenCode and
+plugin SDK instances.
+
+The GUI sources live under `src/gui` and are excluded from the root `tsconfig.json`, because
+their JSX compiles for Solid's DOM runtime (`solid-js/web`) while the terminal JSX compiles for
+`@opentui/solid`. `tsconfig.gui.json` typechecks them with DOM libraries, and the root typecheck
+runs both projects. `scripts/build.mjs` emits the GUI bundle as CommonJS with `packages:
+"external"` and the DOM Solid transform. `scripts/release-smoke.mjs` checks that the tarball
+contains the bundle and evaluates it with host-module stubs to confirm the default export has a
+`setup` function; the live desktop dialog is verified by hand, like the terminal window.
+
 ## Host compatibility
 
 `scripts/release-smoke.mjs` holds the tested host sets. The minimum set is OpenCode and
@@ -1106,18 +1163,23 @@ The evidence behind the checkout instructions in `README.md`.
   `exports["./server"]` falling back to `main`.
 - Plugins under `<config>/plugins/` are discovered with no config entry and do reload on
   change.
-- The directory form needs the two entrypoints and every module they import, and all of
-  them have to be copied again on every change:
+- The directory form needs the two terminal entrypoints and every module they import, and all
+  of them have to be copied again on every change. The desktop app also reads
+  `gui-experimental.cjs` from the same directory, so the deploy command copies the built GUI
+  bundle too:
 
   ```sh
   config="$(opencode debug paths config)"
   mkdir -p "$config/plugins/btw-followups"
   cp src/*.ts src/*.tsx "$config/plugins/btw-followups/"
+  bun run build
+  cp dist/gui-experimental.cjs "$config/plugins/btw-followups/"
   ```
 
-  On Windows, `bun run deploy` runs the same copy through the shared resolver.
-- The directory form runs the unbuilt sources, and the host picks the reload up from the file
-  change. A TUI left open across a reload keeps the old dialog on the host's stack.
+  On Windows, `bun run deploy` runs the build and the same copy through the shared resolver.
+  The directory form runs the unbuilt sources, and the host picks the reload up from the file
+  change. A TUI left open across a reload keeps the old dialog on the host's stack. A desktop
+  window loads the GUI bundle at startup, so reload or restart the app after deploying it.
 - A plugin installed from a directory shows as `local` in `opencode plugin list` and in the
   plugins dialog. A version appears there only for a plugin installed from npm, because the
   version belongs to the package the host installed.
@@ -1134,8 +1196,9 @@ which it only does for a plugin it loads from a directory. Installed from npm th
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
 
 `prepack` runs the build for both `npm pack` and `npm publish`. A source checkout with no `dist/`
-therefore cannot produce a package without the three entry points. `prepublishOnly` runs the full
-release smoke, so a failed package install, import, or deployment check stops publication.
+therefore cannot produce a package without the four entry points: server, terminal, contract,
+and the desktop GUI bundle. `prepublishOnly` runs the full release smoke, so a failed package
+install, import, or deployment check stops publication.
 
 `bun run release:smoke` starts with `bun run check`. It copies only Git source files to a temporary
 directory, verifies that `dist/` is absent, installs the locked development dependencies, and packs
@@ -1172,9 +1235,10 @@ answer-copy guard with HTML fallback and task-list markers, quick-list geometry 
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
 session, the recall walk with the 100-question cap and index rebasing after trims, the
 clear-confirmation state machine, the reasoning resolution including Claude 3.7 ids in both naming
-orders, the reasoning settings controller with its retryable initial read, and the footer's
-whole-row fitting across narrow and wide panels including the compact notice, omitted copy label,
-minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
+orders, the reasoning settings controller with its retryable initial read, the desktop model
+lookup with its located catalogue fallback and spoken-message count, the whole-thread copy text,
+and the footer's whole-row fitting across narrow and wide panels including the compact notice,
+omitted copy label, minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
 with a fake host and holds the reduced server handoff, including a catalogue that exists only at
 the session's location, a rejected location catalogue falling back to the default one, a present
 location catalogue that lacks the model not falling back, and a rejected initial storage read
@@ -1214,6 +1278,12 @@ The reading pass also covers two answers revealing back to back where the second
 the first is still playing and gets a fresh hold after a hand scroll or a question asked from the
 window, and closing and reopening a zero-turn failed thread restores the saved reading place once
 the transcript is tall enough.
+
+The desktop GUI half is verified by hand: opening the dialog from `/btw`, the command palette,
+the shortcut, and the composer pill; sending a question, queueing a follow-up, and seeing the
+reveal and spinner; quick prompts by click and keyboard; copy thread, clear confirmation, retry
+after a failed answer, the reasoning toggle, draft and reading-place restore, the new-answer
+notice, and the dialog closing on Escape while the quick list is open only closing the list.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
 a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the

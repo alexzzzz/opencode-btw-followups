@@ -4,7 +4,7 @@ import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { sourceArchive, entrypoints } from "../scripts/release-smoke.mjs"
+import { sourceArchive, entrypoints, guiEntrypoint } from "../scripts/release-smoke.mjs"
 
 const git = (cwd: string, args: string[]) => {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" })
@@ -23,6 +23,7 @@ test("the release gate imports every entrypoint the package exports", () => {
     "btw-followups.tui",
     "btw-followups.reasoning",
   ])
+  expect(guiEntrypoint).toBe("dist/gui-experimental.cjs")
 })
 
 test("the release source archive copies tracked files and leaves untracked files out", async () => {

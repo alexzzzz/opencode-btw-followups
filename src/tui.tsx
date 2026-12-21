@@ -6,6 +6,7 @@ import { createSyntaxStyle } from "./syntax.ts"
 import { windowFits } from "./layout.ts"
 import { movedSinceLast, showsBadge, stateOf, type Sides } from "./state.ts"
 import { releasePlayback } from "./playback.ts"
+import { threadCopy } from "./copy.ts"
 import {
   reasoningCanToggle,
   reasoningStateFor,
@@ -83,9 +84,7 @@ export default {
       if (!sessionID) return
       const turns = view(sessionID).turns
       if (turns.length === 0) return
-      const whole = turns
-        .map((item) => `Q: ${item.turn.question}\n\nA: ${item.turn.answer}`)
-        .join("\n\n")
+      const whole = threadCopy(turns.map((item) => item.turn))
       context.renderer.copyToClipboardOSC52(whole)
     }
 

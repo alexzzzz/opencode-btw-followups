@@ -17,8 +17,9 @@ source archive, installs it against the minimum and current host sets, imports e
 and checks deployment against the real host binaries. `npm publish` runs the same gate.
 
 The running TUI loads this plugin from `<config>/plugins/btw-followups` rather than from the
-tree, so `bun run deploy` copies the sources there and `bun run deploy:check` says whether the
-copy is behind. A change the copy does not hold is a change the window never shows.
+tree, so `bun run deploy` builds and copies the sources there plus `dist/gui-experimental.cjs` as
+`gui-experimental.cjs` for the desktop app, and `bun run deploy:check` says whether the copy is
+behind. A change the copy does not hold is a change the window never shows.
 
 ## Where things are
 
@@ -33,8 +34,13 @@ copy is behind. A change the copy does not hold is a change the window never sho
 - `src/pointer.ts` turns one top-level block of an answer into the text a click copies, and finds
   the block under the pointer for the rail beside it.
 - `src/contract.ts` is the RPC contract both halves import, and the third package export.
+- `src/gui/index.tsx` is the desktop entrypoint: commands, the composer pill, the dialog
+  controller and the event stream for deleted sessions. `src/gui/dialog.tsx` is the desktop
+  window and `src/gui/styles.ts` is its stylesheet.
+- `src/gui-model.ts` reads the session model and spoken-message count through the desktop
+  client, and `src/copy.ts` formats a whole side thread for copying in both halves.
 - `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
-  resolver for both entrypoints.
+  resolver for the terminal entrypoint. The desktop entrypoint uses `src/gui-model.ts` instead.
 - `src/prompt.ts`, `src/layout.ts`, `src/quick.ts`, `src/state.ts`, `src/footer.ts`,
   `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`,
   `src/reasoning-settings.ts` (the terminal-side reasoning setting controller),
