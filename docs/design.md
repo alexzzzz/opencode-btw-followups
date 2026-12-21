@@ -678,6 +678,16 @@ do not fit wait below under the footer's `â†“ n below`.
   before the turns disappear. Opening a window with a failed first question or a pending queue and
   no completed turns therefore keeps the saved place, and restoration waits until the transcript
   is at least as tall as it was when the place was saved, just as it does for a thread with turns.
+  A transcript that settles at a real shorter height restores the place against the new layout
+  instead of waiting forever: a place saved at the bottom goes to the new bottom, which is the
+  maximum scroll position rather than the raw scroll height, and any other saved top clamps to
+  that same maximum scroll position, then the saved place clears. A transcript that fits the
+  viewport settles on the first real measurement, while a zero height or a height still growing
+  between frames keeps waiting. The measurement keeps the last shorter height so a repeated
+  height settles while a height still growing upward waits for the next frame. Without that
+  settled-shorter path a wider desktop window or a smaller zoom re-wraps the thread shorter and
+  leaves the place pending forever, which keeps the desktop frame loop requesting frames and
+  blocks bottom following.
 
 The desktop transcript has no native sticky bottom, so its frame loop asks the shared
 `followDecision` in `src/reading.ts` before scrolling to the bottom: only a reader who was
@@ -688,7 +698,9 @@ at after the reveal ends and the rows below the fold stay under the footer's `â†
 short answer that fits still clamps the held position to the furthest scroll and reaches the
 bottom, so it keeps following. A reader parked above, a hand scroll that moved off the bottom
 during a reveal, and a saved reading place waiting to be restored all block a bottom scroll. A
-frame with nothing to follow or restore does not write an unchanged scroll position.
+settled shorter place clears the pending restore, so the frame loop stops requesting frames
+once idle and a later grown transcript follows the bottom again. A frame with nothing to follow
+or restore does not write an unchanged scroll position.
 `test/reading.test.ts` holds the follow decision and the desktop frame scenarios: a long answer
 held through reveal completion, a short answer following the bottom, a parked reader, a
 hand-scroll release, a second answer starting while the first is still revealing, and a fresh
@@ -940,9 +952,17 @@ drags and reads `window.getSelection()`. The question flows `askQuickPrompt`, `s
 and `retryFailedQuestion` own the disarm, browse reset, list close, scroll and ask/retry order;
 `quickListDecision` and `applyQuickDecision` own the quick-list Escape, arrow and plain-Enter
 decisions, the modified-Enter pass-through and the composing-event opt-out, and both dialogs
-consume them. The imperative dialog orchestration lives once in `src/dialog-controller.ts`,
-including the selection-guarded whole-thread copy, deferred composer focus and draft restore on
-mount, and the answer-count effect binding, with `src/terminal-controller.ts` and
+consume them. `submitQuestion` returns before every step when the trimmed question is empty, so an
+empty or whitespace-only composer leaves the clear warning, quick list, recall browse state,
+scroll position, new-answers notice and held reveal untouched, while an empty `Enter` still
+reaches `retryFailedQuestion` first in both windows because retry runs ahead of submit. Clearing
+the composer field belongs to the shared `submitQuestion` flow after that guard: a non-empty
+submit clears the field and typed state and then disarms, resets recall, closes the list, scrolls
+and asks, while a whitespace-only submit leaves the field text and typed state untouched because
+neither renderer clears the field before the shared guard runs. The
+imperative dialog orchestration lives once in `src/dialog-controller.ts`, including the
+selection-guarded whole-thread copy, deferred composer focus and draft restore on mount, and the
+answer-count effect binding, with `src/terminal-controller.ts` and
 `src/desktop-controller.ts` supplying the terminal and desktop field, scroll, frame and keyboard
 adapters. The terminal and desktop dialog components are thin JSX composition over those
 controllers and the render-only view modules (`src/terminal-*.tsx` and `src/gui/view.tsx`). No new
@@ -1370,6 +1390,21 @@ sources the documentation shows. The documented form relies on the host compilin
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
 
+`scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or
+the requested minor or major version) when the current version is already published, runs
+`npm run check`, packs the tarball, uploads the tarball and packument metadata to the registry
+host over SSH, and moves both into place. The script runs `main()` only when it is the entry
+point, guarded by comparing `fileURLToPath(import.meta.url)` with the resolved `process.argv[1]`,
+so `test/publish-registry.test.ts` can import the pure cleanup planner without running a
+publish. The planner tracks one progress phase and one paths object instead of loose booleans:
+a failure before the packument metadata commits removes the remote temporary metadata path and
+removes the temporary tarball path once the upload has been attempted and the final version
+tarball once the move has happened, while a failure before any upload attempt or after the
+metadata commit removes no tarball. The upload progress is set before the upload starts, because
+a failed `scp` can leave its partial temporary file on the server. All remote removals go through
+one `rm -f` helper, cleanup errors are ignored so the original publish failure is still reported,
+and the package manifest snapshot restore and local temporary directory cleanup stay in place.
+
 `prepack` runs the build for both `npm pack` and `npm publish`. A source checkout with no `dist/`
 therefore cannot produce a package without the four entry points: server, terminal, contract,
 and the desktop GUI bundle. `prepublishOnly` runs the full release smoke, so a failed package
@@ -1416,7 +1451,9 @@ spoken-message count with repeated-cursor handling and its per-session tracker c
 desktop session event stream and model-refresh ordering, the shared dialog helper outputs,
 question action flows and selection decision, quick-list key decisions including IME composition,
 shared clear predicate, unmodified-`Delete` predicate and reading equality, the follow decision and
-desktop reading frame, the whole-thread copy text, and the footer's whole-row fitting across narrow
+desktop reading frame, the failed-publish cleanup plan across upload-attempt, moved, committed and
+ignored-removal-error cases, the terminal composer's pass-through of Enter text without clearing
+the field, the whole-thread copy text, and the footer's whole-row fitting across narrow
 and wide panels including the compact notice, omitted copy label, minimal clear warning and
 queue-hint condition. `test/index.test.ts` drives the server entrypoint
 with a fake host and holds the reduced server handoff, including a catalogue that exists only at

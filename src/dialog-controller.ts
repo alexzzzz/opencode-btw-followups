@@ -321,6 +321,10 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
   const submit = (question: string): void =>
     submitQuestion(
       {
+        clearField: () => {
+          options.field()?.setText("")
+          setTyped(false)
+        },
         disarm: clearing.disarm,
         resetBrowse,
         closeList,

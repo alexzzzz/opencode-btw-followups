@@ -86,7 +86,7 @@ const fakeComposer = (text = "") => {
 const fakeScroller = (start: { scrollTop?: number; height?: number; scrollHeight?: number } = {}) => {
   let scrollTop = start.scrollTop ?? 0
   const height = start.height ?? 10
-  const scrollHeight = start.scrollHeight ?? 100
+  let scrollHeight = start.scrollHeight ?? 100
   let stickyScroll = true
   const calls: string[] = []
   const scroller: TerminalScroller = {
@@ -122,6 +122,9 @@ const fakeScroller = (start: { scrollTop?: number; height?: number; scrollHeight
     scrollTop: () => scrollTop,
     setScrollTop: (next: number) => {
       scrollTop = next
+    },
+    setScrollHeight: (next: number) => {
+      scrollHeight = next
     },
     sticky: () => stickyScroll,
   }
@@ -446,6 +449,21 @@ describe("terminal dialog controller key intents and modal layer", () => {
   })
 })
 
+describe("terminal dialog controller submit", () => {
+  test("submitting through the shared controller clears only a real question", () => {
+    const s = setup()
+    s.field.composer.setText("  \t ")
+    s.controller.submit(s.field.text())
+    expect(s.field.text()).toBe("  \t ")
+    expect(s.calls).toEqual([])
+
+    s.field.composer.setText("what changed?")
+    s.controller.submit(s.field.text())
+    expect(s.field.text()).toBe("")
+    expect(s.calls).toEqual(["ask:what changed?"])
+  })
+})
+
 describe("terminal dialog controller frame and labels", () => {
   test("frame typing reads the field text and height without a signal", () => {
     const s = setup()
@@ -469,6 +487,20 @@ describe("terminal dialog controller frame and labels", () => {
     s.controller.pressClear()
     expect(s.controller.held()).toBeUndefined()
     expect(s.calls).toContain("clear")
+  })
+
+  test("a settled shorter transcript restores the saved reading place", async () => {
+    const saved = { top: 70, height: 10, scrollHeight: 100 }
+    const s = setup({}, { place: saved })
+    s.scroll.setScrollHeight(60)
+    s.controller.mount()
+    await Promise.resolve()
+    expect(s.controller.view().place).toEqual(saved)
+    expect(s.scroll.scrollTop()).toBe(0)
+
+    s.controller.frameHold()
+    expect(s.controller.view().place).toBeUndefined()
+    expect(s.scroll.scrollTop()).toBe(50)
   })
 
   test("header and footer labels come from the controller state and width", () => {

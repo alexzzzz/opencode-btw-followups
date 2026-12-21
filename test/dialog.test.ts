@@ -225,10 +225,26 @@ describe("question action flows", () => {
     ])
   })
 
-  test("submitting runs disarm, browse reset, list close, scroll and ask in order", () => {
+  test("submitting an empty or whitespace-only question runs no flow callback", () => {
+    const calls: string[] = []
+    const flow = {
+      clearField: () => calls.push("clearField"),
+      disarm: () => calls.push("disarm"),
+      resetBrowse: () => calls.push("resetBrowse"),
+      closeList: () => calls.push("closeList"),
+      scrollToEnd: () => calls.push("scrollToEnd"),
+      ask: (question: string) => calls.push(`ask:${question}`),
+    }
+    submitQuestion(flow, "")
+    submitQuestion(flow, "   \t\n  ")
+    expect(calls).toEqual([])
+  })
+
+  test("submitting runs clear, disarm, browse reset, list close, scroll and ask in order", () => {
     const calls: string[] = []
     submitQuestion(
       {
+        clearField: () => calls.push("clearField"),
         disarm: () => calls.push("disarm"),
         resetBrowse: () => calls.push("resetBrowse"),
         closeList: () => calls.push("closeList"),
@@ -238,6 +254,7 @@ describe("question action flows", () => {
       "what changed?",
     )
     expect(calls).toEqual([
+      "clearField",
       "disarm",
       "resetBrowse",
       "closeList",

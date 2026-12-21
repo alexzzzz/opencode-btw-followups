@@ -58,6 +58,7 @@ export const createReading = (place: Reading | undefined, turns: number) => {
   let above = 0
   let below = 0
   let newAnswers = 0
+  let lastShorterHeight: number | undefined = undefined
 
   const atEnd = (box: Scrollbox) => box.scrollTop + box.height >= box.scrollHeight - 2
 
@@ -70,16 +71,28 @@ export const createReading = (place: Reading | undefined, turns: number) => {
     seen = 0
     newAnswers = 0
     saved = undefined
+    lastShorterHeight = undefined
   }
 
   const measure = (box: Scrollbox) => {
-    if (saved && box.scrollHeight >= saved.scrollHeight) {
-      const bottom = saved.top + saved.height >= saved.scrollHeight - 2
-      const target = bottom ? box.scrollHeight : saved.top
-      saved = undefined
-      box.scrollTo(target)
-    }
     const hidden = Math.max(0, box.scrollHeight - box.height)
+    if (saved) {
+      const bottom = saved.top + saved.height >= saved.scrollHeight - 2
+      const fits = box.scrollHeight <= box.height
+      let target: number | undefined
+      if (box.scrollHeight >= saved.scrollHeight) {
+        target = bottom ? box.scrollHeight : saved.top
+      } else if (box.scrollHeight > 0 && (fits || box.scrollHeight === lastShorterHeight)) {
+        target = bottom ? hidden : Math.min(saved.top, hidden)
+      }
+      if (target === undefined) {
+        lastShorterHeight = box.scrollHeight
+      } else {
+        saved = undefined
+        lastShorterHeight = undefined
+        box.scrollTo(target)
+      }
+    }
     const top = Math.max(0, Math.min(hidden, Math.round(box.scrollTop)))
     above = top
     below = hidden - top

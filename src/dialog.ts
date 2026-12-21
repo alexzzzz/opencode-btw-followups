@@ -108,6 +108,7 @@ export const selectionActive = (dragging: boolean, text: string): boolean =>
   dragging || text !== ""
 
 export type QuestionFlow = {
+  readonly clearField?: () => void
   readonly disarm: () => void
   readonly closeList: () => void
   readonly scrollToEnd: () => void
@@ -130,6 +131,8 @@ export const submitQuestion = (
   flow: QuestionFlow & { readonly resetBrowse: () => void },
   question: string,
 ): void => {
+  if (question.trim().length === 0) return
+  flow.clearField?.()
   flow.disarm()
   flow.resetBrowse()
   flow.closeList()

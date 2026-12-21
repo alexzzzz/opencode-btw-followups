@@ -449,6 +449,76 @@ describe("restoring the reading position", () => {
     expect(reading.view().place).toEqual(saved)
   })
 
+  test("a saved top settles clamped when a shorter transcript repeats its height", () => {
+    const { box, scrolled } = probe({ scrollHeight: 40 })
+    const reading = createReading({ top: 80, height: 10, scrollHeight: 100 }, 1)
+    reading.entered(box)
+    expect(scrolled).toEqual([])
+    expect(reading.view().place).toEqual({ top: 80, height: 10, scrollHeight: 100 })
+
+    reading.onFrame(box, 1, undefined, false)
+    expect(scrolled).toEqual([30])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a saved bottom settles to the clamped new bottom of a shorter transcript", () => {
+    const { box, scrolled } = probe({ scrollHeight: 60 })
+    const reading = createReading({ top: 90, height: 10, scrollHeight: 100 }, 1)
+    reading.entered(box)
+    expect(scrolled).toEqual([])
+
+    reading.onFrame(box, 1, undefined, false)
+    expect(scrolled).toEqual([50])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a saved top settles to the top when a fitting transcript is first measured", () => {
+    const { box, scrolled } = probe({ height: 50, scrollHeight: 40 })
+    const reading = createReading(saved, 1)
+    reading.entered(box)
+    expect(scrolled).toEqual([0])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a saved bottom settles to the top when a fitting transcript is first measured", () => {
+    const { box, scrolled } = probe({ height: 50, scrollHeight: 40 })
+    const reading = createReading({ top: 90, height: 10, scrollHeight: 100 }, 1)
+    reading.entered(box)
+    expect(scrolled).toEqual([0])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a zero measured height keeps the saved place waiting", () => {
+    const { box, scrolled } = probe({ scrollHeight: 0 })
+    const reading = createReading(saved, 1)
+    reading.entered(box)
+    reading.onFrame(box, 1, undefined, false)
+    expect(scrolled).toEqual([])
+    expect(reading.view().place).toEqual(saved)
+  })
+
+  test("a transcript still growing upward keeps waiting until its height repeats", () => {
+    const { box, scrolled } = probe({ scrollHeight: 40 })
+    const reading = createReading(saved, 1)
+    reading.entered(box)
+    box.scrollHeight = 60
+    reading.onFrame(box, 1, undefined, false)
+    expect(scrolled).toEqual([])
+    expect(reading.view().place).toEqual(saved)
+
+    reading.onFrame(box, 1, undefined, false)
+    expect(scrolled).toEqual([20])
+    expect(reading.view().place).toBeUndefined()
+  })
+
+  test("a taller transcript restores the saved top by the existing rule", () => {
+    const { box, scrolled } = probe({ scrollHeight: 120 })
+    const reading = createReading(saved, 1)
+    reading.entered(box)
+    expect(scrolled).toEqual([20])
+    expect(reading.view().place).toBeUndefined()
+  })
+
   test("a transcript as tall as the one left behind restores the place", () => {
     const { box, scrolled } = probe()
     const reading = createReading(saved, 1)
