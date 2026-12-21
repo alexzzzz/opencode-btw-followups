@@ -4,8 +4,10 @@ import {
   timeoutTimer,
   type ClearConfirm,
   type ClearConfirmOptions,
+  type ClearTimer,
 } from "./confirm.ts"
 import { retryQuestion, type InteractionMode } from "./interaction.ts"
+import type { Browse, Recall } from "./history.ts"
 import {
   createAnswerPlayback,
   type AnswerPlayback,
@@ -23,22 +25,29 @@ export type AnswerReveal = {
   readonly playingTurn: () => PlayableTurn | undefined
 }
 
+const hostInterval = (): Timer => ({
+  every(ms, tick) {
+    const id = setInterval(tick, ms)
+    return () => clearInterval(id)
+  },
+})
+
 export const createAnswerReveal = (
   sessionID: string,
   state: () => SideState,
+  timer: Timer = hostInterval(),
 ): AnswerReveal => {
   const [revealed, setRevealed] = createSignal(0)
-  const timer: Timer = {
+  const ticker: Timer = {
     every(ms, tick) {
-      const id = setInterval(() => {
+      return timer.every(ms, () => {
         tick()
         setRevealed((n) => n + 1)
-      }, ms)
-      return () => clearInterval(id)
+      })
     },
   }
   const playableTurns = createMemo(() => state().turns.map((item) => item.turn))
-  const playback = createAnswerPlayback(sessionID, () => playableTurns(), timer)
+  const playback = createAnswerPlayback(sessionID, () => playableTurns(), ticker)
   const answerText = (index: number) => {
     const turns = playableTurns()
     const answer = turns[index]?.answer ?? ""
@@ -55,7 +64,8 @@ export const createAnswerReveal = (
 
 export const createDialogClearConfirm = (
   options: Omit<ClearConfirmOptions, "timer">,
-): ClearConfirm => createClearConfirm({ ...options, timer: timeoutTimer() })
+  timer: ClearTimer = timeoutTimer(),
+): ClearConfirm => createClearConfirm({ ...options, timer })
 
 export const dialogMode = (
   state: SideState,
@@ -77,6 +87,19 @@ export const dialogPlaceholder = (state: SideState): string =>
     : state.paused
       ? "ask to resume the queue"
       : "ask a side question"
+
+export const thinkingLabel = (modelName: string | undefined): string =>
+  modelName ? `${modelName} is thinking...` : "thinking..."
+
+export const deferUnlessDisposed = (
+  disposing: () => boolean,
+  run: () => void,
+): void => {
+  queueMicrotask(() => {
+    if (disposing()) return
+    run()
+  })
+}
 
 export const retryAvailable = (state: SideState, mode: InteractionMode): boolean =>
   Boolean(state.failure?.question) && retryQuestion(mode)
@@ -124,6 +147,24 @@ export type RetryFlow = {
   readonly closeList: () => void
   readonly scrollToEnd: () => void
   readonly retry: () => void
+}
+
+export type RecallFlow = {
+  readonly disarm: () => void
+  readonly setBrowse: (browse: Browse) => void
+  readonly setText: (text: string) => void
+  readonly setCursor: (cursor: number) => void
+  readonly setTyped?: (typed: boolean) => void
+}
+
+export const recallQuestion = (move: Recall | undefined, flow: RecallFlow): boolean => {
+  if (!move) return false
+  if (move.text.length > 0) flow.disarm()
+  flow.setBrowse(move.browse)
+  flow.setText(move.text)
+  flow.setCursor(move.cursor)
+  flow.setTyped?.(move.text.length > 0)
+  return true
 }
 
 export const retryFailedQuestion = (flow: RetryFlow): boolean => {

@@ -4,7 +4,7 @@ import { createTestRenderer } from "@opentui/core/testing"
 import { render } from "@opentui/solid"
 import { createComponent } from "solid-js"
 import { RAIL } from "../../src/rail.ts"
-import { Turn } from "../../src/window.tsx"
+import { Turn } from "../../src/terminal-turn.tsx"
 
 const descendants = (node: BaseRenderable): BaseRenderable[] => [
   node,
