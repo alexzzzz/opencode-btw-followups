@@ -333,9 +333,10 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   arrow that turns into a way out drops the list under a reader who is walking it, and Esc is the
   way out every list in the host answers. Every close path — Esc, choosing a prompt by click or
   Enter, the header marker closing the list, and `Ctrl+Up` or `Ctrl+Down` — runs through the one
-  `closeList` routine in `src/window.tsx`, which drops the list and returns focus to the composer
-  unless the whole window is being disposed. Any content change in the composer closes the list
-  through the same routine, including deleting the last character so the field becomes empty: the
+  `closeList` routine in `src/dialog-controller.ts`, which drops the list and returns focus to
+  the composer unless the whole window is being disposed. Any content change in the composer
+  closes the list through the same routine, including deleting the last character so the field
+  becomes empty: the
   first edit says the reader is writing their own question, and an empty field after a backspace
   is an edit as much as a filled one. Asking a prompt through the list still leaves the composer's
   text untouched, disarms an armed clear warning and scrolls the transcript to the end, and
@@ -871,15 +872,16 @@ the width the row draws, and it takes the first list that fits. A panel of forty
 keeps the title, the full marker and the escape hint in forty-one cells. The order in which the
 cells give way is under "Reasoning in a side answer", beside the reasoning cell that joins them.
 
-The header names the model that will answer, read from the session the window belongs to,
-because `session.generate` is answered by that session's model and the prompt's own selection
-follows the route the reader may have walked away from. The displayed name and the reasoning
-resolution share one located model lookup, adapted from the host data for both entrypoints in
-`src/session-model.ts`. A catalogue entry selected from the session's location list, or from the
-default list when the session lookup fails or returns no location, or when the location catalogue
-lookup fails or returns no list, supplies the name; a present location list that lacks the model
-is not replaced by the default list, and a model the catalogue does not know falls back to the
-session's model id for display only.
+The model name appears in the thinking line above the active answer, read from the session the
+window belongs to, because `session.generate` is answered by that session's model and the
+prompt's own selection follows the route the reader may have walked away from. The header carries
+no model cell. The displayed name and the reasoning resolution share one located model lookup:
+the terminal adapter in `src/session-model.ts` and the desktop adapter in `src/gui-model.ts` both
+feed the pure located-model rule in `src/reasoning.ts`. A catalogue entry selected from the
+session's location list, or from the default list when the session lookup fails or returns no
+location, or when the location catalogue lookup fails or returns no list, supplies the name; a
+present location list that lacks the model is not replaced by the default list, and a model the
+catalogue does not know falls back to the session's model id for display only.
 
 A failed request keeps its title, message and question in the transcript. The `retry question`
 label and `Enter retry` in the footer are enabled only while the queue is paused and the composer
@@ -917,9 +919,12 @@ drags and reads `window.getSelection()`. The question flows `askQuickPrompt`, `s
 and `retryFailedQuestion` own the disarm, browse reset, list close, scroll and ask/retry order;
 `quickListDecision` and `applyQuickDecision` own the quick-list Escape, arrow and plain-Enter
 decisions, the modified-Enter pass-through and the composing-event opt-out, and both dialogs
-consume them. The terminal and desktop dialog components keep their own rendering trees, field
-access, scroll adapters and event bindings, and consume these helpers. No new dependency is
-introduced; the shared module uses the Solid primitives both halves already use.
+consume them. The imperative dialog orchestration lives once in `src/dialog-controller.ts`, with
+`src/terminal-controller.ts` and `src/desktop-controller.ts` supplying the terminal and desktop
+field, scroll, frame and keyboard adapters. The terminal and desktop dialog components are thin
+JSX composition over those controllers and the render-only view modules
+(`src/terminal-*.tsx` and `src/gui/view.tsx`). No new dependency is introduced; the shared
+module uses the Solid primitives both halves already use.
 `test/dialog.test.ts` holds the helper outputs, action-flow order and unmodified-`Delete`
 predicate, `test/reading.test.ts` holds `sameReading`, `sameReadingView`, the follow decision and
 desktop frame rules, `test/quick.test.ts` holds the key decisions including IME composition, and
