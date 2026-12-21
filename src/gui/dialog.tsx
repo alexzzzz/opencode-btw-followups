@@ -51,9 +51,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
     controller.scheduleFrame()
   })
 
-  createEffect(() => {
-    controller.onAnswerCount(props.state().turns.length)
-  })
+  controller.trackAnswerCount(() => props.state().turns.length)
 
   createEffect(() => {
     if (!controller.listed()) return

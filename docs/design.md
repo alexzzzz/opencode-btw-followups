@@ -875,9 +875,11 @@ cells give way is under "Reasoning in a side answer", beside the reasoning cell 
 The model name appears in the thinking line above the active answer, read from the session the
 window belongs to, because `session.generate` is answered by that session's model and the
 prompt's own selection follows the route the reader may have walked away from. The header carries
-no model cell. The displayed name and the reasoning resolution share one located model lookup:
-the terminal adapter in `src/session-model.ts` and the desktop adapter in `src/gui-model.ts` both
-feed the pure located-model rule in `src/reasoning.ts`. A catalogue entry selected from the
+no model cell. The displayed name and the reasoning resolution both find the same catalogue entry
+for the session's model. The terminal adapter in `src/session-model.ts` feeds the pure
+located-model rule in `src/reasoning.ts`; the desktop adapter in `src/gui-model.ts` and the
+server hook in `src/index.ts` share only `modelEntry` with that rule and re-implement the
+location-first catalogue fallback asynchronously. A catalogue entry selected from the
 session's location list, or from the default list when the session lookup fails or returns no
 location, or when the location catalogue lookup fails or returns no list, supplies the name; a
 present location list that lacks the model is not replaced by the default list, and a model the
@@ -903,10 +905,10 @@ repository, the unit suite adds no timing threshold.
 ## The dialog helpers shared by both windows
 
 The reveal timer and newest-answer text selection, clear-confirmation timer wiring, mode
-derivation, placeholder text, retry and clear availability, selection decision and the question
-action flows live once in `src/dialog.ts`; reading equality and the follow decision live in
-`src/reading.ts`, `timeoutTimer` in `src/confirm.ts`, and the quick-list key decision in
-`src/quick.ts`.
+derivation, placeholder text, thinking-line wording, retry and clear availability, selection
+decision and the question action flows live once in `src/dialog.ts`; reading equality and the
+follow decision live in `src/reading.ts`, `timeoutTimer` in `src/confirm.ts`, and the quick-list
+key decision in `src/quick.ts`.
 `createAnswerReveal` returns the playback, `answerText` and `playingTurn`, so both windows read
 the same newest-answer value; `createDialogClearConfirm` supplies the timeout-backed timer;
 `dialogMode`, `dialogPlaceholder`, `canClearThread` and `retryAvailable` own the pure derivations
@@ -919,12 +921,13 @@ drags and reads `window.getSelection()`. The question flows `askQuickPrompt`, `s
 and `retryFailedQuestion` own the disarm, browse reset, list close, scroll and ask/retry order;
 `quickListDecision` and `applyQuickDecision` own the quick-list Escape, arrow and plain-Enter
 decisions, the modified-Enter pass-through and the composing-event opt-out, and both dialogs
-consume them. The imperative dialog orchestration lives once in `src/dialog-controller.ts`, with
-`src/terminal-controller.ts` and `src/desktop-controller.ts` supplying the terminal and desktop
-field, scroll, frame and keyboard adapters. The terminal and desktop dialog components are thin
-JSX composition over those controllers and the render-only view modules
-(`src/terminal-*.tsx` and `src/gui/view.tsx`). No new dependency is introduced; the shared
-module uses the Solid primitives both halves already use.
+consume them. The imperative dialog orchestration lives once in `src/dialog-controller.ts`,
+including the selection-guarded whole-thread copy, deferred composer focus and draft restore on
+mount, and the answer-count effect binding, with `src/terminal-controller.ts` and
+`src/desktop-controller.ts` supplying the terminal and desktop field, scroll, frame and keyboard
+adapters. The terminal and desktop dialog components are thin JSX composition over those
+controllers and the render-only view modules (`src/terminal-*.tsx` and `src/gui/view.tsx`). No new
+dependency is introduced; the shared module uses the Solid primitives both halves already use.
 `test/dialog.test.ts` holds the helper outputs, action-flow order and unmodified-`Delete`
 predicate, `test/reading.test.ts` holds `sameReading`, `sameReadingView`, the follow decision and
 desktop frame rules, `test/quick.test.ts` holds the key decisions including IME composition, and
@@ -940,7 +943,9 @@ click on it flips the setting. `src/reasoning.ts` decides what a request carries
 The header asks about the same full model entry the server hook reads, resolved from the window's
 session: `data.session.get(sessionID)?.model` names the model and
 `data.location.model.list(location)` carries its package and compatibility. Both halves resolve
-that entry with the same located-model rule. They read the session's location first. A missing or
+that entry the same way: the terminal through the pure located-model rule in `src/reasoning.ts`,
+the desktop through `modelEntry` with the location-first catalogue fallback written
+asynchronously in `src/gui-model.ts`. They read the session's location first. A missing or
 failed session lookup uses the default catalogue, and a location catalogue lookup that rejects or
 returns no list also falls back to the default catalogue. A present session-location list that
 lacks the model does not fall back to the default list, so the located entry is missing and the

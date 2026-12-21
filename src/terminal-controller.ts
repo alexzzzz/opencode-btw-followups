@@ -90,7 +90,6 @@ export type TerminalDialogController = DialogController & {
   readonly setComposerRows: (rows: number) => void
   readonly mount: () => void
   readonly walk: (direction: -1 | 1) => void
-  readonly copyThread: () => void
   readonly onTyped: () => void
   readonly onRelease: (event: TerminalKeyEvent) => void
   readonly frameHold: () => void
@@ -109,7 +108,6 @@ export type TerminalDialogController = DialogController & {
   readonly card: () => QuickCardGeometry
   readonly heights: () => { readonly maxHeight: number; readonly minHeight: number }
   readonly activeQuestion: () => string
-  readonly thinkingText: () => string
 }
 
 export const createTerminalDialogController = (
@@ -174,9 +172,11 @@ export const createTerminalDialogController = (
     field: () => (composer ? fieldAdapter : undefined),
     scroll: () => (scroller ? scrollAdapter : undefined),
     selecting: options.selecting,
+    modelName: options.modelName,
     ask: options.ask,
     retry: options.retry,
     clear: options.clear,
+    copy: options.copy,
     close: options.close,
     remember: options.remember,
     revealTimer: options.revealTimer,
@@ -221,10 +221,6 @@ export const createTerminalDialogController = (
     if (effect) core.applyListEffect(effect)
   }
 
-  const copyThread = () => {
-    if (!options.selecting()) options.copy()
-  }
-
   const runs: Record<
     Intent,
     (binding: Binding, input: unknown, event?: TerminalKeyEvent) => false | void
@@ -250,7 +246,7 @@ export const createTerminalDialogController = (
     },
     copy_thread: (_binding, _input, event) => {
       event?.preventDefault?.()
-      copyThread()
+      core.copyThread()
     },
     recall_older: (_binding, _input, event) => {
       event?.preventDefault?.()
@@ -294,11 +290,7 @@ export const createTerminalDialogController = (
   })
 
   const mount = () => {
-    core.defer(() => {
-      const active = composer
-      active?.focus()
-      if (active && options.state().draft) active.setText(options.state().draft)
-    })
+    core.mountComposer()
     core.defer(() => {
       core.enterTranscript()
       core.sync()
@@ -343,9 +335,6 @@ export const createTerminalDialogController = (
 
   const activeQuestion = () => options.state().active ?? ""
 
-  const thinkingText = () =>
-    options.modelName() ? `${options.modelName()} is thinking...` : "thinking..."
-
   return {
     ...core,
     attachField: (element) => {
@@ -366,7 +355,6 @@ export const createTerminalDialogController = (
     setComposerRows,
     mount,
     walk,
-    copyThread,
     onTyped: core.onFieldInput,
     onRelease: (event) => {
       if (event.name === "delete") core.releaseClear()
@@ -382,6 +370,5 @@ export const createTerminalDialogController = (
     card,
     heights,
     activeQuestion,
-    thinkingText,
   }
 }

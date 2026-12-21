@@ -88,6 +88,9 @@ export const dialogPlaceholder = (state: SideState): string =>
       ? "ask to resume the queue"
       : "ask a side question"
 
+export const thinkingLabel = (modelName: string | undefined): string =>
+  modelName ? `${modelName} is thinking...` : "thinking..."
+
 export const deferUnlessDisposed = (
   disposing: () => boolean,
   run: () => void,

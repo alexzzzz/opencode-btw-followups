@@ -85,13 +85,11 @@ export type DesktopDialogController = DialogController & {
   readonly needsFrame: () => boolean
   readonly scheduleFrame: () => void
   readonly submit: () => void
-  readonly copyThread: () => void
   readonly onInput: () => void
   readonly onFieldKeyDown: (event: DesktopKeyEvent) => void
   readonly onRootKeyDown: (event: DesktopKeyEvent) => void
   readonly onRootKeyUp: (event: DesktopKeyEvent) => void
   readonly onListKeyDown: (event: DesktopKeyEvent) => void
-  readonly thinkingText: () => string
   readonly reasoningText: () => string
   readonly canClear: () => boolean
   readonly clearWarning: () => string
@@ -221,14 +219,17 @@ export const createDesktopDialogController = (
     field: () => (fieldElement ? fieldAdapter : undefined),
     scroll: () => (scrollerElement ? adapter : undefined),
     selecting: options.selecting,
+    modelName: options.modelName,
     ask: options.ask,
     retry: options.retry,
     clear: options.clear,
+    copy: options.copy,
     close: options.close,
     remember: options.onClosed,
     revealTimer: options.revealTimer,
     clearTimer: options.clearTimer,
     recallSetsTyped: true,
+    restoreSetsTyped: true,
     clearHeld: () => {
       heldElement = undefined
     },
@@ -318,15 +319,7 @@ export const createDesktopDialogController = (
       }
       if (needsFrame()) scheduleFrame()
     })
-    core.defer(() => {
-      const field = fieldElement
-      if (!field) return
-      field.focus()
-      if (options.state().draft) {
-        field.value = options.state().draft
-        core.setTyped(field.value.length > 0)
-      }
-    })
+    core.mountComposer()
   }
 
   const submit = () => {
@@ -435,9 +428,6 @@ export const createDesktopDialogController = (
     core.applyQuickDecision(decision)
   }
 
-  const thinkingText = () =>
-    options.modelName() ? `${options.modelName()} is thinking...` : "thinking..."
-
   const reasoningText = () => reasoningLabel(options.reasoning(), "full")
 
   const canClear = () => canClearThread(core.mode())
@@ -452,10 +442,6 @@ export const createDesktopDialogController = (
   const notice = () => {
     const view = core.view()
     return belowLabel(view.newAnswers, view.below)
-  }
-
-  const copyThread = () => {
-    if (!options.selecting()) options.copy()
   }
 
   return {
@@ -475,13 +461,11 @@ export const createDesktopDialogController = (
     needsFrame,
     scheduleFrame,
     submit,
-    copyThread,
     onInput: core.onFieldInput,
     onFieldKeyDown,
     onRootKeyDown,
     onRootKeyUp,
     onListKeyDown,
-    thinkingText,
     reasoningText,
     canClear,
     clearWarning,

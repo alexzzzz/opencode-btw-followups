@@ -50,8 +50,9 @@ shows.
   composer and the shared clickable control.
 - `src/dialog-controller.ts` owns the imperative dialog orchestration shared by both windows:
   quick-list open, close and toggle, recall, submit, ask-quick and retry flows, clear
-  confirmation, scroll and frame hooks, deferred work, draft and reading-place capture on close,
-  and dispose, with field, scroll and timer adapters injected.
+  confirmation, selection-guarded whole-thread copy, thinking-line text, mount focus and draft
+  restore, the answer-count effect binding, scroll and frame hooks, deferred work, draft and
+  reading-place capture on close, and dispose, with field, scroll and timer adapters injected.
 - `src/terminal-controller.ts` adapts the terminal composer field, scroll box, held anchor and
   key events to the shared dialog controller, and owns the terminal key-intent dispatch, modal
   `layer()`, labels and quick-list and panel geometry.
@@ -74,7 +75,8 @@ shows.
 - `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
   resolver for the terminal entrypoint. The desktop entrypoint uses `src/gui-model.ts` instead.
 - `src/dialog.ts` holds the shared dialog helpers (reveal, clear-confirmation timer wiring,
-  mode and placeholder, clear and retry availability, selection and question action flows),
+  mode, placeholder and thinking-line wording, clear and retry availability, selection and
+  question action flows),
   `src/reading.ts` holds the reading state machine and reading equality, and `src/quick.ts` owns
   the quick-list key decision and its geometry. Both dialogs consume these helpers.
 - `src/prompt.ts`, `src/layout.ts`, `src/state.ts`, `src/footer.ts`, `src/header.ts`,
@@ -142,7 +144,8 @@ copies drift.
   another session takes the window down without ending anything, so the thread, the request in
   flight and the queue stay in their session.
 - Keep behavior that is not renderer-specific shared between the two dialogs, because copies
-  drift: `src/dialog.ts` owns reveal, clear-confirmation timer wiring, mode and placeholder,
+  drift: `src/dialog.ts` owns reveal, clear-confirmation timer wiring, mode, placeholder and
+  thinking-line wording,
   clear and retry availability, selection and question action flows; `src/quick.ts` owns the
   quick-list key decision; `src/reading.ts` owns reading equality; `src/interaction.ts` owns the
   clear predicate behind both the terminal bindings and hints. Both dialogs consume these

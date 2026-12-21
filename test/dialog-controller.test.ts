@@ -82,9 +82,11 @@ const setup = (
     field: () => (fieldPresent ? field.field : undefined),
     scroll: () => (scrollPresent ? scroll.box : undefined),
     selecting: () => false,
+    modelName: () => undefined,
     ask: (question) => calls.push(`ask:${question}`),
     retry: () => calls.push("retry"),
     clear: () => calls.push("clear"),
+    copy: () => calls.push("copy"),
     close: () => calls.push("close"),
     remember: (draft, place) =>
       calls.push(
@@ -275,6 +277,22 @@ describe("shared dialog controller question flows and clear", () => {
     s.controller.dispose()
     s.controller.closeList()
     expect(s.field.focused()).toBe(0)
+  })
+
+  test("whole-thread copy respects the selection guard", () => {
+    const s = setup()
+    s.controller.copyThread()
+    expect(s.calls).toEqual(["copy"])
+    const selecting = setup({ selecting: () => true })
+    selecting.controller.copyThread()
+    expect(selecting.calls).toEqual([])
+  })
+
+  test("the thinking line names the model and falls back without one", () => {
+    expect(setup().controller.thinkingText()).toBe("thinking...")
+    expect(setup({ modelName: () => "gpt-test" }).controller.thinkingText()).toBe(
+      "gpt-test is thinking...",
+    )
   })
 })
 

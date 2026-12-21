@@ -12,6 +12,7 @@ import {
   retryFailedQuestion,
   selectionActive,
   submitQuestion,
+  thinkingLabel,
   unmodifiedDeleteKey,
 } from "../src/dialog.ts"
 import { CONFIRM_MS, type ClearTimer } from "../src/confirm.ts"
@@ -123,6 +124,14 @@ describe("dialog placeholder", () => {
     expect(dialogPlaceholder(state({ active: "work", paused: true }))).toBe("ask to queue the next")
     expect(dialogPlaceholder(state({ paused: true }))).toBe("ask to resume the queue")
     expect(dialogPlaceholder(state())).toBe("ask a side question")
+  })
+})
+
+describe("thinking line", () => {
+  test("names the model and falls back when no name is known", () => {
+    expect(thinkingLabel("gpt-test")).toBe("gpt-test is thinking...")
+    expect(thinkingLabel(undefined)).toBe("thinking...")
+    expect(thinkingLabel("")).toBe("thinking...")
   })
 })
 
