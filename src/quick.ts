@@ -113,3 +113,64 @@ export const quickChoiceScroll = (
 
 export const nextChoice = (chosen: number, step: number, count: number) =>
   (chosen + step + count) % count
+
+export type QuickKeyEvent = {
+  readonly key: string
+  readonly shiftKey?: boolean | undefined
+  readonly ctrlKey?: boolean | undefined
+  readonly altKey?: boolean | undefined
+  readonly metaKey?: boolean | undefined
+}
+
+export type QuickDecision =
+  | { readonly action: "close" }
+  | { readonly action: "move"; readonly step: -1 | 1 }
+  | { readonly action: "ask"; readonly question: string | undefined }
+
+const ctrlLike = (event: QuickKeyEvent) =>
+  event.ctrlKey === true || event.altKey === true || event.metaKey === true
+
+export const quickListDecision = (
+  event: QuickKeyEvent,
+  chosen: number,
+  prompts: readonly string[],
+): QuickDecision | undefined => {
+  if (event.key === "Escape") return { action: "close" }
+  if (event.key === "ArrowUp" && !ctrlLike(event)) return { action: "move", step: -1 }
+  if (event.key === "ArrowDown" && !ctrlLike(event)) return { action: "move", step: 1 }
+  if (
+    event.key === "Enter" &&
+    event.shiftKey !== true &&
+    event.ctrlKey !== true &&
+    event.altKey !== true &&
+    event.metaKey !== true
+  ) {
+    return { action: "ask", question: prompts[chosen] }
+  }
+  return undefined
+}
+
+export type QuickActions = {
+  readonly chosen: () => number
+  readonly choose: (index: number) => void
+  readonly closeList: () => void
+  readonly ask: (question: string) => void
+}
+
+export const applyQuickDecision = (
+  decision: QuickDecision | undefined,
+  prompts: readonly string[],
+  actions: QuickActions,
+): boolean => {
+  if (decision === undefined) return false
+  if (decision.action === "close") {
+    actions.closeList()
+    return true
+  }
+  if (decision.action === "move") {
+    actions.choose(nextChoice(actions.chosen(), decision.step, prompts.length))
+    return true
+  }
+  if (decision.question !== undefined) actions.ask(decision.question)
+  return true
+}

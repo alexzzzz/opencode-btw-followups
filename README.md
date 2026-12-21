@@ -76,7 +76,9 @@ In a desktop session, type `/btw` followed by your question, or run `Ask a follo
 
 The desktop window keeps the same thread, queue, reveal, quick prompts, retry, draft restore, reasoning toggle, whole-thread copy, and two-step clear as the terminal window. Click `copy thread` in the footer or run `Copy the whole side thread` from the command palette. The composer sends on `Enter`; `Shift+Enter` adds a line. `Up` and `Down` recall earlier side questions at the ends of the field, and `Delete` twice in an empty field clears the thread after the warning.
 
-For a local checkout, run `bun run deploy`. It builds the package and copies the desktop bundle beside the terminal sources in the config plugin directory. Reload or restart OpenCode Desktop after deploying so it picks up the new bundle.
+For a local checkout, run `bun run deploy`. It builds the desktop bundle from the current sources
+and copies it beside the terminal sources in the config plugin directory. Reload or restart
+OpenCode Desktop after deploying so it picks up the new bundle.
 
 ## Things to keep in mind
 

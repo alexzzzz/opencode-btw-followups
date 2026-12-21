@@ -24,6 +24,9 @@ export const footerMode = (mode: InteractionMode): FooterMode => {
 
 export const retryQuestion = (mode: InteractionMode): boolean => mode.canRetry && !mode.typed
 
+export const canClearThread = (mode: InteractionMode): boolean =>
+  mode.hasTurns && !mode.waiting && !mode.listed && !mode.typed
+
 export type ListEffect = "open" | "close" | "close-window"
 
 const ctrlUp = (listed: boolean): ListEffect => (listed ? "close" : "open")
@@ -157,13 +160,13 @@ const GROUPS: readonly Group[] = [
         bind: "delete",
         title: "Clear the side thread",
         intent: "clear",
-        enabled: (mode) => !mode.waiting && !mode.listed && !mode.typed,
+        enabled: canClearThread,
       },
     ],
     hint: {
       id: "clear",
       rest: " clear thread",
-      live: (mode) => mode.hasTurns && !mode.waiting && !mode.listed && !mode.typed,
+      live: canClearThread,
     },
   },
   {

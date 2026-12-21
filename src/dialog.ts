@@ -15,6 +15,8 @@ import {
 import type { ReadingView } from "./reading.ts"
 import type { SideState } from "./state.ts"
 
+export { canClearThread } from "./interaction.ts"
+
 export type AnswerReveal = {
   readonly playback: AnswerPlayback
   readonly answerText: (index: number) => string
@@ -76,8 +78,61 @@ export const dialogPlaceholder = (state: SideState): string =>
       ? "ask to resume the queue"
       : "ask a side question"
 
-export const canClearThread = (mode: InteractionMode): boolean =>
-  mode.hasTurns && !mode.waiting && !mode.listed && !mode.typed
-
 export const retryAvailable = (state: SideState, mode: InteractionMode): boolean =>
   Boolean(state.failure?.question) && retryQuestion(mode)
+
+export const selectionActive = (dragging: boolean, text: string): boolean =>
+  dragging || text !== ""
+
+export type QuestionFlow = {
+  readonly disarm: () => void
+  readonly closeList: () => void
+  readonly scrollToEnd: () => void
+  readonly ask: (question: string) => void
+}
+
+export const askQuickPrompt = (
+  flow: QuestionFlow & { readonly selecting: () => boolean },
+  question: string,
+): boolean => {
+  if (flow.selecting()) return false
+  flow.disarm()
+  flow.closeList()
+  flow.scrollToEnd()
+  flow.ask(question)
+  return true
+}
+
+export const submitQuestion = (
+  flow: QuestionFlow & { readonly resetBrowse: () => void },
+  question: string,
+): void => {
+  flow.disarm()
+  flow.resetBrowse()
+  flow.closeList()
+  flow.scrollToEnd()
+  flow.ask(question)
+}
+
+export type RetryFlow = {
+  readonly fieldText: () => string
+  readonly selecting: () => boolean
+  readonly state: () => SideState
+  readonly mode: () => InteractionMode
+  readonly disarm: () => void
+  readonly resetBrowse: () => void
+  readonly closeList: () => void
+  readonly scrollToEnd: () => void
+  readonly retry: () => void
+}
+
+export const retryFailedQuestion = (flow: RetryFlow): boolean => {
+  if (flow.fieldText().length > 0) return false
+  if (flow.selecting() || !retryAvailable(flow.state(), flow.mode())) return false
+  flow.disarm()
+  flow.resetBrowse()
+  flow.closeList()
+  flow.scrollToEnd()
+  flow.retry()
+  return true
+}

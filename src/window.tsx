@@ -66,17 +66,21 @@ import {
 import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "./history.ts"
 import {
   QUICK_PROMPTS,
-  nextChoice,
+  applyQuickDecision,
   quickCardGeometry,
   quickChoiceScroll,
   type QuickCardGeometry,
 } from "./quick.ts"
 import {
+  askQuickPrompt,
   createAnswerReveal,
   createDialogClearConfirm,
   dialogMode,
   dialogPlaceholder,
   retryAvailable,
+  retryFailedQuestion,
+  selectionActive,
+  submitQuestion,
 } from "./dialog.ts"
 import { gapBelow, type Failure, type Reading, type SideState } from "./state.ts"
 
@@ -779,14 +783,63 @@ export function ThreadDialog(props: {
     if (effect) applyList(effect)
   }
 
+  const selecting = () => {
+    const selection = context.renderer.getSelection()
+    return selectionActive(
+      selection?.isDragging ?? false,
+      selection?.getSelectedText() ?? "",
+    )
+  }
+
+  const copyThread = () => {
+    if (!selecting()) props.copy()
+  }
+
+  const askQuick = (question: string) => {
+    askQuickPrompt(
+      {
+        selecting,
+        disarm: clearing.disarm,
+        closeList,
+        scrollToEnd,
+        ask: props.ask,
+      },
+      question,
+    )
+  }
+
+  const quickActions = {
+    chosen,
+    choose: (index: number) => setChosen(index),
+    closeList,
+    ask: askQuick,
+  }
+
   const retryFailed = () => {
-    if ((field?.plainText.length ?? 0) > 0) return
-    if (selecting() || !retryAvailable(props.state(), mode())) return
-    clearing.disarm()
-    setBrowse(NOT_BROWSING)
-    closeList()
-    scrollToEnd()
-    props.retry()
+    retryFailedQuestion({
+      fieldText: () => field?.plainText ?? "",
+      selecting,
+      state: () => props.state(),
+      mode,
+      disarm: clearing.disarm,
+      resetBrowse: () => setBrowse(NOT_BROWSING),
+      closeList,
+      scrollToEnd,
+      retry: props.retry,
+    })
+  }
+
+  const submit = (question: string) => {
+    submitQuestion(
+      {
+        disarm: clearing.disarm,
+        resetBrowse: () => setBrowse(NOT_BROWSING),
+        closeList,
+        scrollToEnd,
+        ask: props.ask,
+      },
+      question,
+    )
   }
 
   const runs: Record<Intent, (binding: Binding, input: unknown, event?: KeyEvent) => false | void> = {
@@ -820,20 +873,23 @@ export function ThreadDialog(props: {
     },
     choose_up: (_binding, _input, event) => {
       event?.preventDefault()
-      setChosen((index) => nextChoice(index, -1, QUICK_PROMPTS.length))
+      applyQuickDecision({ action: "move", step: -1 }, QUICK_PROMPTS, quickActions)
     },
     choose_down: (_binding, _input, event) => {
       event?.preventDefault()
-      setChosen((index) => nextChoice(index, 1, QUICK_PROMPTS.length))
+      applyQuickDecision({ action: "move", step: 1 }, QUICK_PROMPTS, quickActions)
     },
     choose: (_binding, _input, event) => {
       event?.preventDefault()
-      const question = QUICK_PROMPTS[chosen()]
-      if (question) askQuick(question)
+      applyQuickDecision(
+        { action: "ask", question: QUICK_PROMPTS[chosen()] },
+        QUICK_PROMPTS,
+        quickActions,
+      )
     },
     close_list: (_binding, _input, event) => {
       event?.preventDefault()
-      closeList()
+      applyQuickDecision({ action: "close" }, QUICK_PROMPTS, quickActions)
     },
     queue: () => {},
   }
@@ -847,23 +903,6 @@ export function ThreadDialog(props: {
       run: (input: unknown, event?: KeyEvent) => runs[binding.intent](binding, input, event),
     })),
   }))
-
-  const askQuick = (question: string) => {
-    if (selecting()) return
-    clearing.disarm()
-    closeList()
-    scrollToEnd()
-    props.ask(question)
-  }
-
-  const selecting = () => {
-    const selection = context.renderer.getSelection()
-    return selection !== null && (selection.isDragging || selection.getSelectedText() !== "")
-  }
-
-  const copyThread = () => {
-    if (!selecting()) props.copy()
-  }
 
   const turnCount = () => props.state().turns.length
 
@@ -1040,13 +1079,7 @@ export function ThreadDialog(props: {
           if ((field?.plainText.length ?? 0) === 0) return
           clearing.disarm()
         }}
-        onSubmit={(question) => {
-          clearing.disarm()
-          setBrowse(NOT_BROWSING)
-          closeList()
-          scrollToEnd()
-          props.ask(question)
-        }}
+        onSubmit={submit}
       />
 
       <Footer

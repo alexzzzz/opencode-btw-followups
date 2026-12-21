@@ -1,6 +1,7 @@
 import {
   type Accessor,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -9,18 +10,26 @@ import {
 } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import {
+  askQuickPrompt,
   canClearThread,
   createAnswerReveal,
   createDialogClearConfirm,
   dialogMode,
   dialogPlaceholder,
   retryAvailable,
+  retryFailedQuestion,
+  submitQuestion,
 } from "../dialog.ts"
 import { belowLabel, copyLabel, countLabel } from "../footer.ts"
 import { reasoningLabel } from "../header.ts"
 import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "../history.ts"
 import type { InteractionMode } from "../interaction.ts"
-import { QUICK_PROMPTS, nextChoice, quickMarker } from "../quick.ts"
+import {
+  QUICK_PROMPTS,
+  applyQuickDecision,
+  quickListDecision,
+  quickMarker,
+} from "../quick.ts"
 import { createReading, sameReadingView, type Scrollbox } from "../reading.ts"
 import { type ReasoningState } from "../reasoning.ts"
 import { gapBelow, movedSinceLast, type Failure, type Reading, type SideState } from "../state.ts"
@@ -30,6 +39,7 @@ export type ThreadDialogProps = {
   readonly sessionID: string
   readonly state: () => SideState
   readonly spoken: () => number
+  readonly selecting: () => boolean
   readonly modelName: () => string | undefined
   readonly reasoning: () => ReasoningState
   readonly canToggleReasoning: () => boolean
@@ -138,6 +148,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
     props.sessionID,
     () => props.state(),
   )
+  const sessionMoved = createMemo(() => movedSinceLast(props.state().turns, props.spoken()))
 
   const [typed, setTyped] = createSignal(false)
   const [listed, setListed] = createSignal(false)
@@ -158,10 +169,6 @@ export function ThreadDialog(props: ThreadDialogProps) {
   })
 
   const turnCount = () => props.state().turns.length
-  const selecting = () => {
-    const selection = window.getSelection()
-    return selection !== null && selection.toString() !== ""
-  }
   const mode = (): InteractionMode =>
     dialogMode(props.state(), typed(), listed(), readingView())
 
@@ -232,11 +239,16 @@ export function ThreadDialog(props: ThreadDialogProps) {
   }
 
   function askQuick(question: string) {
-    if (selecting()) return
-    clearing.disarm()
-    closeList()
-    scrollToEnd()
-    props.ask(question)
+    askQuickPrompt(
+      {
+        selecting: props.selecting,
+        disarm: clearing.disarm,
+        closeList,
+        scrollToEnd,
+        ask: props.ask,
+      },
+      question,
+    )
   }
 
   function submit() {
@@ -245,22 +257,30 @@ export function ThreadDialog(props: ThreadDialogProps) {
     const question = element.value
     element.value = ""
     setTyped(false)
-    clearing.disarm()
-    setBrowse(NOT_BROWSING)
-    closeList()
-    scrollToEnd()
-    props.ask(question)
+    submitQuestion(
+      {
+        disarm: clearing.disarm,
+        resetBrowse: () => setBrowse(NOT_BROWSING),
+        closeList,
+        scrollToEnd,
+        ask: props.ask,
+      },
+      question,
+    )
   }
 
   function retryFailed(): boolean {
-    if ((field?.value.length ?? 0) > 0) return false
-    if (selecting() || !retryAvailable(props.state(), mode())) return false
-    clearing.disarm()
-    setBrowse(NOT_BROWSING)
-    closeList()
-    scrollToEnd()
-    props.retry()
-    return true
+    return retryFailedQuestion({
+      fieldText: () => field?.value ?? "",
+      selecting: props.selecting,
+      state: () => props.state(),
+      mode,
+      disarm: clearing.disarm,
+      resetBrowse: () => setBrowse(NOT_BROWSING),
+      closeList,
+      scrollToEnd,
+      retry: props.retry,
+    })
   }
 
   function clearClick() {
@@ -335,9 +355,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
     }
     if (event.key === "Delete") {
       if (element.value.length > 0) return
-      if (listed()) return
-      const state = props.state()
-      if (state.active !== undefined || state.turns.length === 0) return
+      if (!canClearThread(mode())) return
       event.preventDefault()
       clearing.press({ repeated: event.repeat })
     }
@@ -381,36 +399,16 @@ export function ThreadDialog(props: ThreadDialogProps) {
   createEffect(() => {
     if (!listed()) return
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        closeList()
-        return
-      }
-      if (event.key === "ArrowUp" && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        setChosen((index) => nextChoice(index, -1, QUICK_PROMPTS.length))
-        return
-      }
-      if (event.key === "ArrowDown" && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        setChosen((index) => nextChoice(index, 1, QUICK_PROMPTS.length))
-        return
-      }
-      if (
-        event.key === "Enter" &&
-        !event.shiftKey &&
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey
-      ) {
-        event.preventDefault()
-        event.stopImmediatePropagation()
-        const question = QUICK_PROMPTS[chosen()]
-        if (question) askQuick(question)
-      }
+      const decision = quickListDecision(event, chosen(), QUICK_PROMPTS)
+      if (decision === undefined) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      applyQuickDecision(decision, QUICK_PROMPTS, {
+        chosen,
+        choose: (index) => setChosen(index),
+        closeList,
+        ask: askQuick,
+      })
     }
     window.addEventListener("keydown", handler, true)
     onCleanup(() => window.removeEventListener("keydown", handler, true))
@@ -525,11 +523,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
                     question={item.turn.question}
                     answer={() => answerText(index())}
                     carriedOn={() =>
-                      gapBelow(
-                        props.state().turns,
-                        index(),
-                        movedSinceLast(props.state().turns, props.spoken()),
-                      )
+                      gapBelow(props.state().turns, index(), sessionMoved())
                     }
                     anchor={(element) => {
                       if (index() === turnCount() - 1) held = element
@@ -610,7 +604,14 @@ export function ThreadDialog(props: ThreadDialogProps) {
 
         <div class="btw-footer">
           <Show when={turnCount() > 0}>
-            <ctx.ui.Button variant="ghost-muted" size="small" icon="copy" onClick={props.copy}>
+            <ctx.ui.Button
+              variant="ghost-muted"
+              size="small"
+              icon="copy"
+              onClick={() => {
+                if (!props.selecting()) props.copy()
+              }}
+            >
               {copyLabel(turnCount())}
             </ctx.ui.Button>
           </Show>

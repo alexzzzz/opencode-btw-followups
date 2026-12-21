@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test"
 import {
+  askQuickPrompt,
   canClearThread,
   dialogMode,
   dialogPlaceholder,
   retryAvailable,
+  retryFailedQuestion,
+  selectionActive,
+  submitQuestion,
 } from "../src/dialog.ts"
 import type { InteractionMode } from "../src/interaction.ts"
 import type { ReadingView } from "../src/reading.ts"
@@ -118,5 +122,90 @@ describe("retry availability", () => {
     expect(retryAvailable(blank, dialogMode(blank, false, false, view()))).toBe(false)
     expect(retryAvailable(failed, dialogMode(failed, true, false, view()))).toBe(false)
     expect(retryAvailable(failed, mode({ canRetry: false }))).toBe(false)
+  })
+})
+
+describe("selection guard", () => {
+  test("an active drag or selected text holds the guard", () => {
+    expect(selectionActive(false, "")).toBe(false)
+    expect(selectionActive(true, "")).toBe(true)
+    expect(selectionActive(false, "copied words")).toBe(true)
+    expect(selectionActive(true, "copied words")).toBe(true)
+  })
+})
+
+describe("question action flows", () => {
+  const failure = { message: "no answer", question: "what changed?" }
+  const failed = state({ paused: true, failure })
+
+  test("a quick prompt is ignored while selecting and otherwise runs the ask flow", () => {
+    const calls: string[] = []
+    const flow = {
+      selecting: () => true,
+      disarm: () => calls.push("disarm"),
+      closeList: () => calls.push("closeList"),
+      scrollToEnd: () => calls.push("scrollToEnd"),
+      ask: (question: string) => calls.push(`ask:${question}`),
+    }
+    expect(askQuickPrompt(flow, "How's it going?")).toBe(false)
+    expect(calls).toEqual([])
+
+    const allowed = { ...flow, selecting: () => false }
+    expect(askQuickPrompt(allowed, "How's it going?")).toBe(true)
+    expect(calls).toEqual([
+      "disarm",
+      "closeList",
+      "scrollToEnd",
+      "ask:How's it going?",
+    ])
+  })
+
+  test("submitting runs disarm, browse reset, list close, scroll and ask in order", () => {
+    const calls: string[] = []
+    submitQuestion(
+      {
+        disarm: () => calls.push("disarm"),
+        resetBrowse: () => calls.push("resetBrowse"),
+        closeList: () => calls.push("closeList"),
+        scrollToEnd: () => calls.push("scrollToEnd"),
+        ask: (question) => calls.push(`ask:${question}`),
+      },
+      "what changed?",
+    )
+    expect(calls).toEqual([
+      "disarm",
+      "resetBrowse",
+      "closeList",
+      "scrollToEnd",
+      "ask:what changed?",
+    ])
+  })
+
+  test("retry is withheld by text, selection or an unavailable retry", () => {
+    const calls: string[] = []
+    const base = {
+      fieldText: () => "",
+      selecting: () => false,
+      state: () => failed,
+      mode: () => mode({ canRetry: true }),
+      disarm: () => calls.push("disarm"),
+      resetBrowse: () => calls.push("resetBrowse"),
+      closeList: () => calls.push("closeList"),
+      scrollToEnd: () => calls.push("scrollToEnd"),
+      retry: () => calls.push("retry"),
+    }
+    expect(retryFailedQuestion({ ...base, fieldText: () => "draft" })).toBe(false)
+    expect(retryFailedQuestion({ ...base, selecting: () => true })).toBe(false)
+    expect(retryFailedQuestion({ ...base, mode: () => mode({ canRetry: false }) })).toBe(false)
+    expect(calls).toEqual([])
+
+    expect(retryFailedQuestion(base)).toBe(true)
+    expect(calls).toEqual([
+      "disarm",
+      "resetBrowse",
+      "closeList",
+      "scrollToEnd",
+      "retry",
+    ])
   })
 })

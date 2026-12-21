@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import {
   QUICK_PROMPTS,
+  applyQuickDecision,
   nextChoice,
   quickCardGeometry,
   quickCardWidth,
   quickChoiceScroll,
+  quickListDecision,
   quickMarker,
 } from "../src/quick.ts"
 import { listTranscriptRoom } from "../src/layout.ts"
@@ -141,5 +143,59 @@ describe("the prompts", () => {
 
   test("no two of them are the same", () => {
     expect(new Set(QUICK_PROMPTS).size).toBe(QUICK_PROMPTS.length)
+  })
+})
+
+describe("quick list keys", () => {
+  test("Escape closes, arrows move and plain Enter asks the picked prompt", () => {
+    expect(quickListDecision({ key: "Escape" }, 2, QUICK_PROMPTS)).toEqual({ action: "close" })
+    expect(quickListDecision({ key: "ArrowUp" }, 2, QUICK_PROMPTS)).toEqual({
+      action: "move",
+      step: -1,
+    })
+    expect(quickListDecision({ key: "ArrowDown" }, 2, QUICK_PROMPTS)).toEqual({
+      action: "move",
+      step: 1,
+    })
+    expect(quickListDecision({ key: "Enter" }, 2, QUICK_PROMPTS)).toEqual({
+      action: "ask",
+      question: QUICK_PROMPTS[2],
+    })
+  })
+
+  test("modified Enter and modified arrows pass through", () => {
+    for (const modifier of ["shiftKey", "ctrlKey", "altKey", "metaKey"] as const) {
+      expect(quickListDecision({ key: "Enter", [modifier]: true }, 2, QUICK_PROMPTS)).toBeUndefined()
+    }
+    for (const modifier of ["ctrlKey", "altKey", "metaKey"] as const) {
+      expect(
+        quickListDecision({ key: "ArrowUp", [modifier]: true }, 2, QUICK_PROMPTS),
+      ).toBeUndefined()
+      expect(
+        quickListDecision({ key: "ArrowDown", [modifier]: true }, 2, QUICK_PROMPTS),
+      ).toBeUndefined()
+    }
+    expect(quickListDecision({ key: "a" }, 2, QUICK_PROMPTS)).toBeUndefined()
+  })
+
+  test("applying a decision moves with wrapping, asks or closes", () => {
+    const calls: string[] = []
+    const actions = {
+      chosen: () => 0,
+      choose: (index: number) => calls.push(`choose:${index}`),
+      closeList: () => calls.push("close"),
+      ask: (question: string) => calls.push(`ask:${question}`),
+    }
+    expect(applyQuickDecision(undefined, QUICK_PROMPTS, actions)).toBe(false)
+    expect(applyQuickDecision({ action: "move", step: -1 }, QUICK_PROMPTS, actions)).toBe(true)
+    expect(applyQuickDecision({ action: "ask", question: QUICK_PROMPTS[1] }, QUICK_PROMPTS, actions)).toBe(
+      true,
+    )
+    expect(applyQuickDecision({ action: "close" }, QUICK_PROMPTS, actions)).toBe(true)
+    expect(calls).toEqual([
+      `choose:${QUICK_PROMPTS.length - 1}`,
+      `ask:${QUICK_PROMPTS[1]}`,
+      "close",
+    ])
   })
 })

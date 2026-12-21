@@ -33,6 +33,58 @@ const read = async (path) => {
   }
 }
 
+const planGui = (built, installed) => {
+  const expected = built !== undefined && built !== null
+  if (expected) {
+    if (installed === undefined) {
+      return {
+        state: "new",
+        outdated: true,
+        counted: true,
+        line: `new      ${guiName}`,
+        write: { name: guiName, content: built },
+        remove: null,
+      }
+    }
+    if (installed !== built) {
+      return {
+        state: "changed",
+        outdated: true,
+        counted: true,
+        line: `changed  ${guiName}`,
+        write: { name: guiName, content: built },
+        remove: null,
+      }
+    }
+    return {
+      state: "same",
+      outdated: false,
+      counted: true,
+      line: `same     ${guiName}`,
+      write: null,
+      remove: null,
+    }
+  }
+  if (installed !== undefined) {
+    return {
+      state: "orphan",
+      outdated: true,
+      counted: true,
+      line: `extra    ${guiName} (no current build)`,
+      write: null,
+      remove: guiName,
+    }
+  }
+  return {
+    state: "absent",
+    outdated: false,
+    counted: false,
+    line: null,
+    write: null,
+    remove: null,
+  }
+}
+
 export function planDeploy({ source = {}, built, target = {} }) {
   const names = Object.keys(source).filter(copies).sort()
   const wanted = new Set(names)
@@ -52,59 +104,32 @@ export function planDeploy({ source = {}, built, target = {} }) {
     .filter((name) => copies(name) && !wanted.has(name))
     .sort()
 
-  const guiTarget = target[guiName]
-  const hasBuilt = built !== undefined && built !== null
-  let guiState = "absent"
-  let guiLine
-  let guiOutdated = 0
-  let removeGui = null
-
-  if (hasBuilt) {
-    if (guiTarget === undefined) {
-      guiState = "new"
-      guiLine = `new      ${guiName}`
-      guiOutdated = 1
-    } else if (guiTarget !== built) {
-      guiState = "changed"
-      guiLine = `changed  ${guiName}`
-      guiOutdated = 1
-    } else {
-      guiState = "same"
-      guiLine = `same     ${guiName}`
-    }
-  } else if (guiTarget !== undefined) {
-    guiState = "orphan"
-    guiLine = `extra    ${guiName} (no current build)`
-    guiOutdated = 1
-    removeGui = guiName
-  }
-
+  const guiPlan = planGui(built, target[guiName])
   const report = [
     ...missing.map((name) => `new      ${name}`),
     ...stale.map((name) => `changed  ${name}`),
     ...same.map((name) => `same     ${name}`),
     ...extra.map((name) => `extra    ${name} (not in src)`),
-    ...(guiLine ? [guiLine] : []),
+    ...(guiPlan.line === null ? [] : [guiPlan.line]),
   ]
-  const outdated = missing.length + stale.length + guiOutdated
-  const total = names.length + (hasBuilt || guiTarget !== undefined ? 1 : 0)
-  const guiWrite = hasBuilt && guiOutdated > 0 ? { name: guiName, content: built } : null
+  const outdated = missing.length + stale.length + (guiPlan.outdated ? 1 : 0)
+  const total = names.length + (guiPlan.counted ? 1 : 0)
 
   return {
-    names,
     missing,
     stale,
-    same,
     extra,
-    gui: { name: guiName, state: guiState, line: guiLine ?? null },
-    guiOutdated,
+    gui: {
+      state: guiPlan.state,
+      outdated: guiPlan.outdated,
+      write: guiPlan.write,
+      remove: guiPlan.remove,
+    },
     outdated,
     total,
     report,
     writes: {
       files: [...missing, ...stale].map((name) => ({ name, content: source[name] })),
-      gui: guiWrite,
-      removeGui,
     },
   }
 }
@@ -134,8 +159,12 @@ async function currentGui() {
   const temporary = await mkdtemp(join(tmpdir(), "btw-deploy-"))
   try {
     const outfile = join(temporary, guiName)
-    await buildGui({ outfile, logLevel: "silent" })
-    return await readFile(outfile, "utf8")
+    try {
+      await buildGui({ outfile, logLevel: "silent" })
+      return await readFile(outfile, "utf8")
+    } catch {
+      return undefined
+    }
   } finally {
     await rm(temporary, { recursive: true, force: true })
   }
@@ -168,11 +197,11 @@ async function main() {
     for (const write of plan.writes.files) {
       await writeFile(join(target, write.name), write.content)
     }
-    if (plan.writes.gui) {
-      await writeFile(join(target, plan.writes.gui.name), plan.writes.gui.content)
+    if (plan.gui.write) {
+      await writeFile(join(target, plan.gui.write.name), plan.gui.write.content)
     }
-    if (plan.writes.removeGui) {
-      await unlink(join(target, plan.writes.removeGui)).catch(() => {})
+    if (plan.gui.remove) {
+      await unlink(join(target, plan.gui.remove)).catch(() => {})
     }
   }
 

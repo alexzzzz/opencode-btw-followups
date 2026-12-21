@@ -67,6 +67,32 @@ async function targetSnapshot(target: string) {
   return snapshot
 }
 
+function deployFrom(scriptPath: string, cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+  const result = spawnSync(process.execPath, [scriptPath, ...args], { cwd, env, encoding: "utf8" })
+  if (result.error) throw result.error
+  return result
+}
+
+async function brokenGuiTarget() {
+  const paths = await fixture(false)
+  const configured = join(paths.root, "configured-config")
+  const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+  const target = join(configured, "plugins", "btw-followups")
+  const scratch = join(root, "temp")
+  await mkdir(scratch, { recursive: true })
+  const source = await mkdtemp(join(scratch, "deploy-"))
+  roots.push(source)
+  await cp(join(root, "scripts"), join(source, "scripts"), { recursive: true, force: true })
+  await cp(join(root, "src"), join(source, "src"), { recursive: true, force: true })
+  await writeFile(join(source, "src", "gui", "index.tsx"), "export const broken =\n")
+  await mkdir(target, { recursive: true })
+  for (const name of (await readdir(join(source, "src"))).filter((name) => /\.tsx?$/.test(name))) {
+    await writeFile(join(target, name), await readFile(join(source, "src", name), "utf8"))
+  }
+  await writeFile(join(target, "gui-experimental.cjs"), "stale bundle")
+  return { env, target, source }
+}
+
 describe("deploy config discovery", () => {
   test("the host-reported directory wins over XDG_CONFIG_HOME for deploy and deploy:check", async () => {
     const paths = await fixture()
@@ -136,8 +162,8 @@ describe("deploy freshness", () => {
     expect(plan.outdated).toBe(0)
     expect(plan.missing).toEqual([])
     expect(plan.stale).toEqual([])
-    expect(plan.gui.state).toBe("same")
-    expect(plan.writes).toEqual({ files: [], gui: null, removeGui: null })
+    expect(plan.gui).toEqual({ state: "same", outdated: false, write: null, remove: null })
+    expect(plan.writes).toEqual({ files: [] })
   })
 
   test("planDeploy treats an installed GUI bundle with no current build as outdated", () => {
@@ -147,8 +173,9 @@ describe("deploy freshness", () => {
 
     expect(plan.outdated).toBe(1)
     expect(plan.gui.state).toBe("orphan")
-    expect(plan.guiOutdated).toBe(1)
-    expect(plan.writes.removeGui).toBe("gui-experimental.cjs")
+    expect(plan.gui.outdated).toBe(true)
+    expect(plan.gui.remove).toBe("gui-experimental.cjs")
+    expect(plan.gui.write).toBeNull()
   })
 
   test("deploy:check passes after deploy with the current sources and GUI bundle", async () => {
@@ -201,7 +228,8 @@ describe("deploy freshness", () => {
     })
     expect(plan.outdated).toBe(1)
     expect(plan.gui.state).toBe("changed")
-    expect(plan.writes.gui).toEqual({ name: "gui-experimental.cjs", content: nextBundle })
+    expect(plan.gui.outdated).toBe(true)
+    expect(plan.gui.write).toEqual({ name: "gui-experimental.cjs", content: nextBundle })
   }, 30000)
 
   test("deploy:check fails when the installed GUI bundle is stale", async () => {
@@ -253,5 +281,27 @@ describe("deploy freshness", () => {
     expect(await readFile(join(target, "gui-experimental.cjs"), "utf8")).toBe(current)
     await expectDeployed(target)
     expect(deploy(env, "--check").status).toBe(0)
+  }, 30000)
+
+  test("deploy:check reports an orphan GUI bundle when the expected bundle cannot be built", async () => {
+    const { env, target, source } = await brokenGuiTarget()
+    const scriptPath = join(source, "scripts", "deploy.mjs")
+
+    const check = deployFrom(scriptPath, source, env, "--check")
+    expect(check.status).toBe(1)
+    expect(check.stdout).toContain("extra    gui-experimental.cjs (no current build)")
+    expect(await readFile(join(target, "gui-experimental.cjs"), "utf8")).toBe("stale bundle")
+  }, 30000)
+
+  test("normal deploy removes an orphan GUI bundle when the expected bundle cannot be built", async () => {
+    const { env, target, source } = await brokenGuiTarget()
+    const scriptPath = join(source, "scripts", "deploy.mjs")
+
+    const run = deployFrom(scriptPath, source, env)
+    expect(run.status).toBe(0)
+    expect(existsSync(join(target, "gui-experimental.cjs"))).toBe(false)
+    expect(await readFile(join(target, "index.ts"), "utf8")).toBe(
+      await readFile(join(source, "src", "index.ts"), "utf8"),
+    )
   }, 30000)
 })
