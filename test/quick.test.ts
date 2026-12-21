@@ -178,6 +178,20 @@ describe("quick list keys", () => {
     expect(quickListDecision({ key: "a" }, 2, QUICK_PROMPTS)).toBeUndefined()
   })
 
+  test("composing Enter, Escape and arrows return no decision", () => {
+    for (const key of ["Enter", "Escape", "ArrowUp", "ArrowDown"] as const) {
+      expect(quickListDecision({ key, isComposing: true }, 2, QUICK_PROMPTS)).toBeUndefined()
+    }
+  })
+
+  test("non-composing keys keep their decisions", () => {
+    for (const key of ["Enter", "Escape", "ArrowUp", "ArrowDown"] as const) {
+      expect(
+        quickListDecision({ key, isComposing: false }, 2, QUICK_PROMPTS),
+      ).toEqual(quickListDecision({ key }, 2, QUICK_PROMPTS))
+    }
+  })
+
   test("applying a decision moves with wrapping, asks or closes", () => {
     const calls: string[] = []
     const actions = {
