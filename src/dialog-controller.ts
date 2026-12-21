@@ -166,6 +166,7 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
   const openList = () => {
     setChosen(0)
     setListed(true)
+    if (!disposing) options.field()?.focus()
   }
 
   const toggleList = () => {

@@ -8,6 +8,7 @@ import {
   quickChoiceScroll,
   quickListDecision,
   quickMarker,
+  quickRowScroll,
 } from "../src/quick.ts"
 import { listTranscriptRoom } from "../src/layout.ts"
 
@@ -118,6 +119,25 @@ describe("quickChoiceScroll", () => {
     expect(picked.height).toBeGreaterThan(short.viewport)
     expect(picked.top).toBeGreaterThanOrEqual(scroll)
     expect(picked.top).toBeLessThan(scroll + short.viewport)
+  })
+})
+
+describe("quickRowScroll", () => {
+  test("a pick below the viewport scrolls just enough to show its bottom edge", () => {
+    expect(quickRowScroll({ scrollTop: 0, clientHeight: 100 }, { top: 120, height: 20 })).toBe(40)
+  })
+
+  test("a pick above the viewport scrolls up to its top edge", () => {
+    expect(quickRowScroll({ scrollTop: 40, clientHeight: 100 }, { top: 10, height: 20 })).toBe(10)
+  })
+
+  test("a pick already inside the viewport leaves scrolling alone", () => {
+    expect(quickRowScroll({ scrollTop: 0, clientHeight: 100 }, { top: 20, height: 20 })).toBe(0)
+    expect(quickRowScroll({ scrollTop: 40, clientHeight: 100 }, { top: 60, height: 30 })).toBe(40)
+  })
+
+  test("a row taller than the viewport keeps its top edge visible", () => {
+    expect(quickRowScroll({ scrollTop: 0, clientHeight: 20 }, { top: 30, height: 40 })).toBe(30)
   })
 })
 

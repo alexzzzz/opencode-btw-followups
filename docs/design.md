@@ -151,6 +151,16 @@ before and after, because the editor is the only thing that knows where a wrappe
 `visualRow` cannot answer that: OpenTUI documents it as viewport relative, so row zero is the
 first visible row rather than the first row of the text.
 
+The desktop composer follows the same rule through a rendered-row seam. The field adapter in
+`src/gui/field.ts` mirrors the textarea's font and content width into a hidden block and reads
+the caret's rendered row, so `src/desktop-controller.ts` can ask whether an offset is on the
+first or last visual row. An arrow on an interior row is left to the textarea's own movement and
+moves one visual row at a time, wraps included. Only on the true visual first row does an
+`ArrowUp` at a non-start offset go to the start of the text, and only on the true visual last
+row does an `ArrowDown` at a non-end offset go to its end; the very start and very end still
+recall history and restore the draft. Hard newlines stay row breaks in the mirror. The terminal
+and desktop keep the same history, selection-guard and IME-composition behavior.
+
 The list belongs to the session's side thread and sits in `SideState.asked` beside the turns,
 because it is a fact about what that session asked. A question is stored trimmed, because the
 composer already trims it before asking. A clear keeps the list: `Delete` drops the turns the
@@ -326,7 +336,12 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   Otherwise it drops to the prompt rows alone. If those rows still do not fit, the card becomes a
   scroll viewport capped at the available rows. Moving the pick with either arrow or the pointer
   scrolls the chosen prompt into view. A prompt taller than the viewport keeps its first row
-  visible. The list therefore stays above the composer and footer on a short terminal.
+  visible. The list therefore stays above the composer and footer on a short terminal. The
+  desktop quick list follows the same picked-row rule through `quickRowScroll` in
+  `src/quick.ts` and `QuickListView` in `src/gui/view.tsx`: when the list overflows in a short
+  window, a changed pick moves the list's `scrollTop` by the minimum needed to show the row's
+  full height, or its top when the row is taller than the viewport; a row already in view and a
+  tall window leave the scroll position alone, and mouse hover and click behavior stay unchanged.
 - The list takes the keyboard as well as the mouse: Down moves the pick and wraps from the last
   prompt to the first, Up moves it back and wraps from the first to the last, Enter asks the picked
   prompt, and Esc closes the list and leaves the window standing. Both arrows wrap, because an
@@ -334,9 +349,12 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   way out every list in the host answers. Every close path — Esc, choosing a prompt by click or
   Enter, the header marker closing the list, and `Ctrl+Up` or `Ctrl+Down` — runs through the one
   `closeList` routine in `src/dialog-controller.ts`, which drops the list and returns focus to
-  the composer unless the whole window is being disposed. Any content change in the composer
-  closes the list through the same routine, including deleting the last character so the field
-  becomes empty: the
+  the composer unless the whole window is being disposed. Opening the list through the one
+  `openList` routine returns focus to the composer the same way unless disposing, so the header
+  marker, `Ctrl+Up` and the open effect all leave the caret in the field: the marker click's
+  first typed character lands in the composer and closes the list instead of being eaten by the
+  button. Any content change in the composer closes the list through the same routine, including
+  deleting the last character so the field becomes empty: the
   first edit says the reader is writing their own question, and an empty field after a backspace
   is an edit as much as a filled one. Asking a prompt through the list still leaves the composer's
   text untouched, disarms an armed clear warning and scrolls the transcript to the end, and
@@ -1224,8 +1242,10 @@ is called through `ctx.client.rpc`.
 
 The dialog body uses DOM elements and host `ctx.ui` components rather than terminal renderables:
 `ctx.ui.Markdown` renders answers, `ctx.ui.Loader` marks the active question, and host buttons
-draw actions and the reasoning cell. The transcript is a scrolling div adapted to the same
-`Scrollbox` interface `src/reading.ts` consumes. Its scroll frames are scheduled on demand
+draw actions and the reasoning cell. `src/gui/field.ts` adapts the DOM textarea to the desktop
+controller's field seam and measures its rendered visual rows for the arrow rule above. The
+transcript is a scrolling div adapted to the same `Scrollbox` interface `src/reading.ts`
+consumes. Its scroll frames are scheduled on demand
 instead of running for the widget's lifetime: a frame is requested after a side-state change or
 answer-count change, when `ResizeObserver` reports that the transcript or its content resized,
 after a scroll-to-end, and again only while an answer is revealing, a hold is active or a saved
@@ -1241,9 +1261,14 @@ composing event before the shared quick-list decision runs or anything is preven
 and the composer's key handler and the root `Ctrl+Up`/`Ctrl+Down` handler also return for a
 composing event, as under "The quick prompts". Modified Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes
 through to the focused field and host, so `Shift+Enter` still adds a line and the host shortcuts
-keep their meaning; Escape and the arrow keys keep their existing list behavior. The composer
-is a textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field
-ends, and the shared unmodified-`Delete` confirmation when empty. The `btw` composer pill is the
+keep their meaning; Escape and the arrow keys keep their existing list behavior. Opening the
+list through the marker or `Ctrl+Up` returns focus to the composer, and a changed pick keeps its
+row visible inside the overflowing list container with minimal scrolling. The composer is a
+textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field ends,
+and the shared unmodified-`Delete` confirmation when empty. Its `ArrowUp` and `ArrowDown` follow
+the visual-line rule under "The questions asked before", using the rendered-row seam from
+`src/gui/field.ts` so a softly wrapped draft moves one visual row at a time and only the true
+first and last visual rows reach the start, end and recall edges. The `btw` composer pill is the
 badge for work that is active, queued, or failed while the window is down. Whole-thread copy
 from the footer button and the command palette checks the shared selection guard:
 `src/gui/selection.ts` tracks pointer drags beside `window.getSelection()`, so an active drag or
@@ -1446,8 +1471,13 @@ a long answer staying at its question after the reveal ends, a short answer stil
 bottom, a hand scroll releasing the hold, and reopening a window with a saved reading place. The
 clear pass checks plain `Delete` arming and confirming the warning while `Ctrl`, `Shift`, `Alt`
 and `Meta` `Delete` stay with the field, and the quick-prompt pass checks a composing IME's
-Enter, Escape and arrows reaching the IME instead of the list. An idle open window is checked for
-no repeated scroll work.
+Enter, Escape and arrows reaching the IME instead of the list. The composer pass checks a long
+wrapped draft moving one visual row at a time with `ArrowUp` and `ArrowDown`, with the true first
+and last visual rows still reaching the text ends and history recall, and checks that opening
+the list from the header marker leaves focus in the composer so the first typed character lands
+and closes the list. The quick-prompt pass also checks a short window's overflowing list keeping
+the arrow-picked row visible while a tall window does not scroll. An idle open window is checked
+for no repeated scroll work.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
 a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the

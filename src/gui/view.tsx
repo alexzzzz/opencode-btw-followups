@@ -1,7 +1,9 @@
-import { type Accessor, For, Show } from "solid-js"
+import { type Accessor, createEffect, For, Show } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import { QUICK_PROMPTS } from "../quick.ts"
+import type { DesktopField } from "../desktop-controller.ts"
+import { QUICK_PROMPTS, quickRowScroll } from "../quick.ts"
 import { gapBelow, type Failure, type SideState } from "../state.ts"
+import { desktopField } from "./field.ts"
 
 export function TurnView(props: {
   readonly ctx: Context
@@ -163,8 +165,30 @@ export function QuickListView(props: {
   readonly setChosen: (index: number) => void
   readonly askQuick: (prompt: string) => void
 }) {
+  let list: HTMLDivElement | undefined
+  const rows: Array<HTMLButtonElement | undefined> = []
+
+  createEffect(() => {
+    const index = props.chosen()
+    const container = list
+    const row = rows[index]
+    if (!container || !row) return
+    const target = quickRowScroll(
+      { scrollTop: container.scrollTop, clientHeight: container.clientHeight },
+      { top: row.offsetTop, height: row.offsetHeight },
+    )
+    if (target !== container.scrollTop) container.scrollTop = target
+  })
+
   return (
-    <div class="btw-quick" role="listbox" aria-label="Quick prompts">
+    <div
+      class="btw-quick"
+      role="listbox"
+      aria-label="Quick prompts"
+      ref={(element) => {
+        list = element
+      }}
+    >
       <For each={QUICK_PROMPTS}>
         {(prompt, index) => (
           <button
@@ -173,6 +197,9 @@ export function QuickListView(props: {
             classList={{ "btw-quick-picked": props.chosen() === index() }}
             role="option"
             aria-selected={props.chosen() === index()}
+            ref={(element) => {
+              rows[index()] = element
+            }}
             onMouseEnter={() => props.setChosen(index())}
             onClick={() => {
               props.askQuick(prompt)
@@ -191,7 +218,7 @@ export function ComposerView(props: {
   readonly ctx: Context
   readonly placeholder: () => string
   readonly typed: () => boolean
-  readonly attachField: (element: HTMLTextAreaElement) => void
+  readonly attachField: (element: DesktopField | undefined) => void
   readonly onInput: () => void
   readonly onFieldKeyDown: (event: KeyboardEvent) => void
   readonly submit: () => void
@@ -202,7 +229,7 @@ export function ComposerView(props: {
     <div class="btw-composer">
       <textarea
         ref={(element) => {
-          props.attachField(element)
+          props.attachField(element ? desktopField(element) : undefined)
         }}
         rows={2}
         aria-label="Side question"

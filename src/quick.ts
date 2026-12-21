@@ -111,6 +111,30 @@ export const quickChoiceScroll = (
   return scroll
 }
 
+export type QuickScrollViewport = {
+  readonly scrollTop: number
+  readonly clientHeight: number
+}
+
+export type QuickRowMetrics = {
+  readonly top: number
+  readonly height: number
+}
+
+export const quickRowScroll = (
+  viewport: QuickScrollViewport,
+  row: QuickRowMetrics,
+): number => {
+  const bottom = row.top + row.height
+  const viewBottom = viewport.scrollTop + viewport.clientHeight
+  if (row.top < viewport.scrollTop) return Math.max(0, row.top)
+  if (bottom > viewBottom) {
+    if (row.height >= viewport.clientHeight) return Math.max(0, row.top)
+    return Math.max(0, bottom - viewport.clientHeight)
+  }
+  return viewport.scrollTop
+}
+
 export const nextChoice = (chosen: number, step: number, count: number) =>
   (chosen + step + count) % count
 
