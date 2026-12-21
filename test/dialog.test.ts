@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 import {
   askQuickPrompt,
   canClearThread,
+  createAnswerReveal,
+  createDialogClearConfirm,
   deferUnlessDisposed,
   dialogMode,
   dialogPlaceholder,
@@ -12,8 +14,10 @@ import {
   submitQuestion,
   unmodifiedDeleteKey,
 } from "../src/dialog.ts"
+import { CONFIRM_MS, type ClearTimer } from "../src/confirm.ts"
 import type { Browse, Recall } from "../src/history.ts"
 import type { InteractionMode } from "../src/interaction.ts"
+import type { Timer } from "../src/playback.ts"
 import type { ReadingView } from "../src/reading.ts"
 import { EMPTY, type SideState } from "../src/state.ts"
 
@@ -352,5 +356,322 @@ describe("recall flow", () => {
     expect(recallQuestion(undefined, flow)).toBe(false)
     expect(armed).toBe(true)
     expect(calls).toEqual([])
+  })
+})
+
+const revealClock = () => {
+  let task: (() => void) | undefined
+  const intervals: number[] = []
+  const timer: Timer = {
+    every(ms, tick) {
+      intervals.push(ms)
+      task = tick
+      return () => {
+        task = undefined
+      }
+    },
+  }
+  return {
+    timer,
+    intervals,
+    tick() {
+      const current = task
+      if (current) current()
+    },
+    running: () => task !== undefined,
+  }
+}
+
+const turn = (question: string, answer: string) => ({ turn: { question, answer }, spokenAt: 0 })
+
+describe("answer reveal wiring", () => {
+  test("fake time ticks the newest answer from a whole older answer to done", () => {
+    const clock = revealClock()
+    const older = turn("first", "older answer  ")
+    const newest = turn("second", "abcdef")
+    const current = state({ turns: [older, newest] })
+    const reveal = createAnswerReveal("reveal-ticks", () => current, clock.timer)
+
+    expect(reveal.answerText(0)).toBe("older answer")
+    expect(reveal.answerText(1)).toBe("a")
+    expect(clock.intervals).toEqual([16])
+    expect(reveal.playingTurn()).toBe(newest.turn)
+    expect(reveal.playback.revealing()).toBe(true)
+
+    clock.tick()
+    expect(reveal.answerText(1)).toBe("ab")
+    clock.tick()
+    expect(reveal.answerText(1)).toBe("abc")
+    expect(reveal.answerText(0)).toBe("older answer")
+    expect(reveal.playingTurn()).toBe(newest.turn)
+
+    clock.tick()
+    clock.tick()
+    expect(reveal.answerText(1)).toBe("abcde")
+    expect(reveal.playingTurn()).toBe(newest.turn)
+
+    clock.tick()
+    expect(reveal.answerText(1)).toBe("abcdef")
+    expect(reveal.playback.revealing()).toBe(false)
+    expect(reveal.playingTurn()).toBeUndefined()
+    expect(clock.running()).toBe(false)
+  })
+
+  test("a played answer stays whole and reports no playing turn", () => {
+    const clock = revealClock()
+    const item = turn("question", "abc")
+    const current = state({ turns: [item] })
+    const first = createAnswerReveal("reveal-played", () => current, clock.timer)
+    expect(first.answerText(0)).toBe("a")
+    clock.tick()
+    clock.tick()
+    expect(first.answerText(0)).toBe("abc")
+    expect(first.playingTurn()).toBeUndefined()
+
+    const reopened = createAnswerReveal("reveal-played", () => current, clock.timer)
+    expect(reopened.answerText(0)).toBe("abc")
+    expect(reopened.playback.revealing()).toBe(false)
+    expect(reopened.playingTurn()).toBeUndefined()
+    expect(clock.running()).toBe(false)
+  })
+
+  test("stopping playback cancels the timer and holds the text where it was", () => {
+    const clock = revealClock()
+    const item = turn("question", "x".repeat(900))
+    const current = state({ turns: [item] })
+    const reveal = createAnswerReveal("reveal-stop", () => current, clock.timer)
+    expect(reveal.answerText(0)).toBe("x".repeat(10))
+    clock.tick()
+    expect(reveal.answerText(0)).toBe("x".repeat(20))
+    expect(clock.running()).toBe(true)
+
+    reveal.playback.stop()
+    expect(clock.running()).toBe(false)
+    clock.tick()
+    expect(reveal.answerText(0)).toBe("x".repeat(20))
+  })
+
+  test("the default timer adapter uses the host interval until playback stops", () => {
+    const realSetInterval = globalThis.setInterval
+    const realClearInterval = globalThis.clearInterval
+    const handler: { current: (() => void) | undefined } = { current: undefined }
+    const id = { fake: "interval" }
+    const intervals: number[] = []
+    const cleared: unknown[] = []
+    globalThis.setInterval = ((run: () => void, ms?: number) => {
+      intervals.push(ms ?? -1)
+      handler.current = run
+      return id as unknown as ReturnType<typeof setInterval>
+    }) as unknown as typeof setInterval
+    globalThis.clearInterval = ((value: unknown) => {
+      cleared.push(value)
+    }) as unknown as typeof clearInterval
+    try {
+      const current = state({ turns: [turn("question", "hello")] })
+      const reveal = createAnswerReveal("reveal-default", () => current)
+      expect(reveal.answerText(0)).toBe("h")
+      expect(intervals).toEqual([16])
+      handler.current?.()
+      expect(reveal.answerText(0)).toBe("he")
+      reveal.playback.stop()
+      expect(cleared).toEqual([id])
+    } finally {
+      globalThis.setInterval = realSetInterval
+      globalThis.clearInterval = realClearInterval
+    }
+  })
+})
+
+type ClearTask = {
+  readonly at: number
+  readonly order: number
+  readonly run: () => void
+  cancelled: boolean
+}
+
+const clearClock = () => {
+  let time = 0
+  let order = 0
+  const tasks: ClearTask[] = []
+  const timer: ClearTimer = {
+    now: () => time,
+    after(ms, run) {
+      const task: ClearTask = { at: time + ms, order: order++, run, cancelled: false }
+      tasks.push(task)
+      return () => {
+        task.cancelled = true
+      }
+    },
+  }
+  const advance = (ms: number) => {
+    const target = time + ms
+    while (true) {
+      const next = tasks
+        .filter((task) => !task.cancelled && task.at <= target)
+        .sort((left, right) => left.at - right.at || left.order - right.order)[0]
+      if (!next) break
+      tasks.splice(tasks.indexOf(next), 1)
+      time = next.at
+      next.run()
+    }
+    time = target
+  }
+  return { timer, advance }
+}
+
+describe("dialog clear confirmation timer wiring", () => {
+  test("arming expires after four fake seconds and disarms the warning", () => {
+    const clock = clearClock()
+    let cleared = 0
+    const changes: boolean[] = []
+    const confirm = createDialogClearConfirm(
+      {
+        count: () => 2,
+        clear: () => {
+          cleared += 1
+        },
+        onArmed: (armed) => changes.push(armed),
+      },
+      clock.timer,
+    )
+    expect(confirm.armed()).toBe(false)
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+    expect(changes).toEqual([true])
+    expect(cleared).toBe(0)
+    clock.advance(CONFIRM_MS - 1)
+    expect(confirm.armed()).toBe(true)
+    clock.advance(1)
+    expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
+    expect(cleared).toBe(0)
+  })
+
+  test("a release between presses confirms and a late press resets the warning", () => {
+    const clock = clearClock()
+    let cleared = 0
+    const changes: boolean[] = []
+    const confirm = createDialogClearConfirm(
+      {
+        count: () => 1,
+        clear: () => {
+          cleared += 1
+        },
+        onArmed: (armed) => changes.push(armed),
+      },
+      clock.timer,
+    )
+    confirm.press()
+    clock.advance(80)
+    confirm.release()
+    clock.advance(120)
+    confirm.press()
+    expect(cleared).toBe(1)
+    expect(confirm.armed()).toBe(false)
+    expect(changes).toEqual([true, false])
+    clock.advance(CONFIRM_MS + 1000)
+    expect(cleared).toBe(1)
+
+    confirm.press()
+    clock.advance(500)
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+    expect(cleared).toBe(1)
+    clock.advance(CONFIRM_MS - 1)
+    expect(confirm.armed()).toBe(true)
+    clock.advance(1)
+    expect(confirm.armed()).toBe(false)
+    confirm.disarm()
+    expect(confirm.armed()).toBe(false)
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+  })
+
+  test("an empty thread neither arms nor confirms", () => {
+    const clock = clearClock()
+    let count = 0
+    let cleared = 0
+    const confirm = createDialogClearConfirm(
+      {
+        count: () => count,
+        clear: () => {
+          cleared += 1
+        },
+      },
+      clock.timer,
+    )
+    confirm.press()
+    expect(confirm.armed()).toBe(false)
+    count = 1
+    confirm.press()
+    expect(confirm.armed()).toBe(true)
+    count = 0
+    confirm.release()
+    confirm.press()
+    expect(cleared).toBe(0)
+    expect(confirm.armed()).toBe(false)
+  })
+
+  test("the default timer adapter schedules and cancels four-second host timeouts", () => {
+    const realSetTimeout = globalThis.setTimeout
+    const realClearTimeout = globalThis.clearTimeout
+    const realNow = Date.now
+    let now = 1000
+    let nextId = 1
+    const tasks: Array<{ id: number; at: number; run: () => void; cancelled: boolean }> = []
+    Date.now = () => now
+    globalThis.setTimeout = ((run: () => void, ms?: number) => {
+      const task = { id: nextId++, at: now + (ms ?? 0), run, cancelled: false }
+      tasks.push(task)
+      return task.id as unknown as ReturnType<typeof setTimeout>
+    }) as unknown as typeof setTimeout
+    globalThis.clearTimeout = ((id: unknown) => {
+      const task = tasks.find((item) => item.id === id)
+      if (task) task.cancelled = true
+    }) as unknown as typeof clearTimeout
+    const advance = (ms: number) => {
+      const target = now + ms
+      while (true) {
+        const next = tasks
+          .filter((task) => !task.cancelled && task.at <= target)
+          .sort((left, right) => left.at - right.at || left.id - right.id)[0]
+        if (!next) break
+        tasks.splice(tasks.indexOf(next), 1)
+        now = next.at
+        next.run()
+      }
+      now = target
+    }
+    try {
+      let cleared = 0
+      const confirm = createDialogClearConfirm({
+        count: () => 2,
+        clear: () => {
+          cleared += 1
+        },
+      })
+      confirm.press()
+      expect(confirm.armed()).toBe(true)
+      expect(tasks[0]?.at).toBe(1000 + CONFIRM_MS)
+      const first = tasks[0]
+      confirm.disarm()
+      expect(first?.cancelled).toBe(true)
+      confirm.press()
+      advance(CONFIRM_MS - 1)
+      expect(confirm.armed()).toBe(true)
+      advance(1)
+      expect(confirm.armed()).toBe(false)
+      confirm.press()
+      advance(80)
+      confirm.release()
+      advance(120)
+      confirm.press()
+      expect(cleared).toBe(1)
+      expect(confirm.armed()).toBe(false)
+    } finally {
+      globalThis.setTimeout = realSetTimeout
+      globalThis.clearTimeout = realClearTimeout
+      Date.now = realNow
+    }
   })
 })

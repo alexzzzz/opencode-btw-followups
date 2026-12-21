@@ -13,7 +13,6 @@ import {
   createTextAttributes,
   type BoxRenderable,
   type ColorInput,
-  type KeyEvent,
   type MarkdownBlock,
   MarkdownRenderable,
   type MouseEvent,
@@ -24,32 +23,14 @@ import {
 } from "@opentui/core"
 import type { Plugin } from "@opencode/plugin/tui"
 import { usePlugin } from "@opencode/plugin/tui"
-import {
-  bindings,
-  type Binding,
-  type InteractionMode,
-  type Intent,
-  type ListEffect,
-} from "./interaction.ts"
-import {
-  belowLabel,
-  clearLabel,
-  copyLabel,
-  countLabel,
-  FOOTER_GAP,
-  FOOTER_PAD,
-  footerRow,
-  type FooterRow,
-} from "./footer.ts"
-import { COMPOSER_ROWS, listTranscriptRoom, panelHeights, windowFits } from "./layout.ts"
+import { FOOTER_GAP, FOOTER_PAD, type FooterRow } from "./footer.ts"
+import { COMPOSER_ROWS, windowFits } from "./layout.ts"
 import { RAIL } from "./rail.ts"
-import { createReading, sameReadingView, type Scrollbox } from "./reading.ts"
 import {
   CLOSE_LABEL,
   HEADER_GAP,
   HEADER_PAD,
   HEADER_TITLE,
-  headerRow,
   type HeaderRow,
 } from "./header.ts"
 import { type ReasoningState } from "./reasoning.ts"
@@ -63,28 +44,14 @@ import {
   type AnswerToken,
   type PointerSurface,
 } from "./pointer.ts"
-import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "./history.ts"
 import {
   QUICK_PROMPTS,
-  applyQuickDecision,
-  quickCardGeometry,
   quickChoiceScroll,
   type QuickCardGeometry,
 } from "./quick.ts"
-import {
-  askQuickPrompt,
-  createAnswerReveal,
-  createDialogClearConfirm,
-  deferUnlessDisposed,
-  dialogMode,
-  dialogPlaceholder,
-  recallQuestion,
-  retryAvailable,
-  retryFailedQuestion,
-  selectionActive,
-  submitQuestion,
-} from "./dialog.ts"
+import { selectionActive } from "./dialog.ts"
 import { gapBelow, type Failure, type Reading, type SideState } from "./state.ts"
+import { createTerminalDialogController } from "./terminal-controller.ts"
 
 type Theme = Plugin.Context["theme"]
 
@@ -556,249 +523,6 @@ export function ThreadDialog(props: {
   const accent = theme.hue.interactive[200]
   const error = theme.text.feedback.error.base
 
-  let field: TextareaRenderable | undefined
-  let scroller: ScrollBoxRenderable | undefined
-  let panel: BoxRenderable | undefined
-  let held: BoxRenderable | undefined
-  let disposing = false
-
-  const reading = createReading(props.state().place, props.state().turns.length)
-  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameReadingView })
-  const sync = () => setReadingView(reading.view())
-  const device: Scrollbox = {
-    get scrollTop() {
-      return scroller?.scrollTop ?? 0
-    },
-    get height() {
-      return scroller?.height ?? 0
-    },
-    get scrollHeight() {
-      return scroller?.scrollHeight ?? 0
-    },
-    get screenY() {
-      return held?.screenY ?? 0
-    },
-    get viewport() {
-      return { screenY: scroller?.viewport.screenY ?? 0 }
-    },
-    get stickyScroll() {
-      return scroller?.stickyScroll ?? false
-    },
-    set stickyScroll(value: boolean) {
-      if (scroller) scroller.stickyScroll = value
-    },
-    scrollTo(top: number) {
-      scroller?.scrollTo(top)
-    },
-  }
-  const box = (): Scrollbox | undefined => (scroller ? device : undefined)
-
-  const { playback, answerText, playingTurn } = createAnswerReveal(
-    props.sessionID,
-    () => props.state(),
-  )
-  const sessionMoved = createMemo(() => props.sessionMoved())
-  const frame = useSpinnerFrame(() => Boolean(props.state().active))
-  const [width, setWidth] = createSignal(0)
-  const [composerRows, setComposerRows] = createSignal(1)
-  const [listed, setListed] = createSignal(false)
-  const [chosen, setChosen] = createSignal(0)
-  const [browse, setBrowse] = createSignal<Browse>(NOT_BROWSING)
-
-  const closeList = () => {
-    if (!listed()) return
-    setListed(false)
-    if (!disposing) field?.focus()
-  }
-
-  const openList = () => {
-    setChosen(0)
-    setListed(true)
-  }
-
-  const toggleList = () => {
-    if (listed()) closeList()
-    else openList()
-  }
-
-  createEffect(() => {
-    if (disposing) return
-    if (!windowFits(props.rows(), composerRows())) props.close()
-  })
-
-  onMount(() =>
-    deferUnlessDisposed(
-      () => disposing,
-      () => {
-        field?.focus()
-        if (props.state().draft) field?.setText(props.state().draft)
-      },
-    ),
-  )
-
-  onCleanup(() => {
-    disposing = true
-    const typed = draftOnClose(browse(), field?.plainText ?? "")
-    const scrolled = box()
-    props.remember(
-      typed,
-      scrolled
-        ? {
-            top: Math.round(scrolled.scrollTop),
-            height: scrolled.height,
-            scrollHeight: scrolled.scrollHeight,
-          }
-        : reading.view().place,
-    )
-    field = undefined
-    scroller = undefined
-    held = undefined
-  })
-
-  const [typed, setTyped] = createSignal(false)
-
-  const scrollToEnd = () => {
-    const scrolled = box()
-    if (!scrolled) return
-    scrolled.scrollTo(scrolled.scrollHeight)
-    reading.onScroll(scrolled, props.state().turns.length)
-    sync()
-  }
-
-  const onScroll = () => {
-    const scrolled = box()
-    if (!scrolled) return
-    reading.onScroll(scrolled, props.state().turns.length)
-    sync()
-  }
-
-  const hold = () => {
-    const scrolled = box()
-    if (!scrolled) return
-    reading.onFrame(scrolled, props.state().turns.length, playingTurn(), held !== undefined)
-    sync()
-  }
-
-  const noteTyped = () => {
-    setTyped((field?.plainText.length ?? 0) > 0)
-    setComposerRows(field?.height ?? 1)
-  }
-
-  onMount(() => {
-    context.renderer.on("frame", hold)
-    context.renderer.on("frame", noteTyped)
-    deferUnlessDisposed(
-      () => disposing,
-      () => {
-        reading.entered(box())
-        sync()
-      },
-    )
-  })
-
-  onCleanup(() => {
-    context.renderer.off("frame", hold)
-    context.renderer.off("frame", noteTyped)
-    playback.stop()
-  })
-
-  createEffect(() => {
-    const count = props.state().turns.length
-    if (count === 0) {
-      reading.onAnswer(count, box())
-      sync()
-      return
-    }
-    deferUnlessDisposed(
-      () => disposing,
-      () => {
-        reading.onAnswer(count, box())
-        sync()
-      },
-    )
-  })
-
-  const [armed, setArmed] = createSignal(false)
-  const clearing = createDialogClearConfirm({
-    count: () => props.state().turns.length,
-    clear: () => {
-      playback.stop()
-      held = undefined
-      reading.clear()
-      props.clear()
-      sync()
-    },
-    onArmed: setArmed,
-  })
-
-  const onRelease = (event: KeyEvent) => {
-    if (event.name === "delete") clearing.release()
-  }
-
-  onMount(() => {
-    context.renderer.keyInput.on("keyrelease", onRelease)
-  })
-
-  onCleanup(() => {
-    context.renderer.keyInput.off("keyrelease", onRelease)
-    clearing.disarm()
-  })
-
-  const moveScroller =
-    (move: (box: ScrollBoxRenderable) => void) => (_input: unknown, event?: KeyEvent) => {
-      const box = scroller
-      if (!box) return
-      move(box)
-      event?.preventDefault()
-      onScroll()
-    }
-
-  const recall = (direction: -1 | 1): boolean => {
-    const box = field
-    if (!box) return false
-    const move = recalled(props.state().asked, browse(), direction, box.plainText, box.cursorOffset)
-    return recallQuestion(move, {
-      disarm: clearing.disarm,
-      setBrowse,
-      setText: (text) => box.setText(text),
-      setCursor: (cursor) => {
-        box.cursorOffset = cursor
-      },
-    })
-  }
-
-  const applyList = (effect: ListEffect) => {
-    if (effect === "close-window") {
-      props.close()
-      return
-    }
-    if (effect === "open") {
-      openList()
-      return
-    }
-    closeList()
-  }
-
-  const walk = (direction: -1 | 1) => {
-    const box = field
-    if (!box) return
-    const before = box.cursorOffset
-    if (direction === -1) box.moveCursorUp()
-    else box.moveCursorDown()
-    if (box.cursorOffset !== before) return
-    if (recall(direction)) return
-    box.cursorOffset = direction === 1 ? box.plainText.length : 0
-  }
-
-  const mode = (): InteractionMode =>
-    dialogMode(props.state(), typed(), listed(), readingView())
-
-  const listRun = (binding: Binding, _input: unknown, event?: KeyEvent) => {
-    event?.preventDefault()
-    const effect = binding.effect()
-    if (effect) applyList(effect)
-  }
-
   const selecting = () => {
     const selection = context.renderer.getSelection()
     return selectionActive(
@@ -807,162 +531,60 @@ export function ThreadDialog(props: {
     )
   }
 
-  const copyThread = () => {
-    if (!selecting()) props.copy()
-  }
+  const controller = createTerminalDialogController({
+    sessionID: props.sessionID,
+    state: () => props.state(),
+    rows: () => props.rows(),
+    reasoning: () => props.reasoning(),
+    modelName: () => sessionModelName(context.data, props.sessionID),
+    selecting,
+    ask: (question) => props.ask(question),
+    retry: () => props.retry(),
+    clear: () => props.clear(),
+    close: () => props.close(),
+    copy: () => props.copy(),
+    remember: (draft, place) => props.remember(draft, place),
+  })
 
-  const askQuick = (question: string) => {
-    askQuickPrompt(
-      {
-        selecting,
-        disarm: clearing.disarm,
-        closeList,
-        scrollToEnd,
-        ask: props.ask,
-      },
-      question,
-    )
-  }
+  const sessionMoved = createMemo(() => props.sessionMoved())
+  const frame = useSpinnerFrame(() => Boolean(props.state().active))
 
-  const quickActions = {
-    chosen,
-    choose: (index: number) => setChosen(index),
-    closeList,
-    ask: askQuick,
-  }
+  context.keymap.layer(() => controller.layer())
 
-  const retryFailed = () => {
-    retryFailedQuestion({
-      fieldText: () => field?.plainText ?? "",
-      selecting,
-      state: () => props.state(),
-      mode,
-      disarm: clearing.disarm,
-      resetBrowse: () => setBrowse(NOT_BROWSING),
-      closeList,
-      scrollToEnd,
-      retry: props.retry,
-    })
-  }
+  let panel: BoxRenderable | undefined
 
-  const submit = (question: string) => {
-    submitQuestion(
-      {
-        disarm: clearing.disarm,
-        resetBrowse: () => setBrowse(NOT_BROWSING),
-        closeList,
-        scrollToEnd,
-        ask: props.ask,
-      },
-      question,
-    )
-  }
+  createEffect(() => {
+    if (controller.disposing()) return
+    if (!windowFits(props.rows(), controller.composerRows())) props.close()
+  })
 
-  const runs: Record<Intent, (binding: Binding, input: unknown, event?: KeyEvent) => false | void> = {
-    page_up: (_binding, input, event) => moveScroller((box) => box.scrollBy(-1, "viewport"))(input, event),
-    page_down: (_binding, input, event) => moveScroller((box) => box.scrollBy(1, "viewport"))(input, event),
-    home: (_binding, input, event) => moveScroller((box) => box.scrollTo(0))(input, event),
-    end: (_binding, input, event) => moveScroller((box) => box.scrollTo(box.scrollHeight))(input, event),
-    list: listRun,
-    step_down: listRun,
-    clear: (_binding, _input, event) => {
-      if ((field?.plainText.length ?? 0) > 0) return false
-      event?.preventDefault()
-      clearing.press(event)
-    },
-    retry: (_binding, _input, event) => {
-      if ((field?.plainText.length ?? 0) > 0) return false
-      event?.preventDefault()
-      retryFailed()
-    },
-    copy_thread: (_binding, _input, event) => {
-      event?.preventDefault()
-      copyThread()
-    },
-    recall_older: (_binding, _input, event) => {
-      event?.preventDefault()
-      walk(-1)
-    },
-    recall_newer: (_binding, _input, event) => {
-      event?.preventDefault()
-      walk(1)
-    },
-    choose_up: (_binding, _input, event) => {
-      event?.preventDefault()
-      applyQuickDecision({ action: "move", step: -1 }, QUICK_PROMPTS, quickActions)
-    },
-    choose_down: (_binding, _input, event) => {
-      event?.preventDefault()
-      applyQuickDecision({ action: "move", step: 1 }, QUICK_PROMPTS, quickActions)
-    },
-    choose: (_binding, _input, event) => {
-      event?.preventDefault()
-      applyQuickDecision(
-        { action: "ask", question: QUICK_PROMPTS[chosen()] },
-        QUICK_PROMPTS,
-        quickActions,
-      )
-    },
-    close_list: (_binding, _input, event) => {
-      event?.preventDefault()
-      applyQuickDecision({ action: "close" }, QUICK_PROMPTS, quickActions)
-    },
-    queue: () => {},
-  }
+  onMount(() => {
+    context.renderer.on("frame", controller.frameHold)
+    context.renderer.on("frame", controller.frameTyped)
+    context.renderer.keyInput.on("keyrelease", controller.onRelease)
+    controller.mount()
+  })
 
-  context.keymap.layer(() => ({
-    mode: "modal",
-    priority: 1,
-    commands: bindings(mode).map((binding) => ({
-      ...binding,
-      group: "Dialog",
-      run: (input: unknown, event?: KeyEvent) => runs[binding.intent](binding, input, event),
-    })),
-  }))
+  createEffect(() => {
+    controller.onAnswerCount(props.state().turns.length)
+  })
 
-  const turnCount = () => props.state().turns.length
-
-  const countText = () => countLabel(turnCount(), props.state().pending.length)
-  const footer = () => {
-    const view = readingView()
-    const right = belowLabel(view.newAnswers, view.below)
-    const compact = belowLabel(view.newAnswers, view.below, true)
-    return footerRow(mode(), width(), copyLabel(turnCount()), right, compact)
-  }
-  const confirmText = () => clearLabel(turnCount(), width())
-  const header = () =>
-    headerRow(
-      width(),
-      countText(),
-      readingView().above,
-      QUICK_PROMPTS.length,
-      listed(),
-      props.reasoning(),
-    )
-  const listRoom = () => listTranscriptRoom(props.rows(), composerRows())
-  const card = createMemo(() => quickCardGeometry(QUICK_PROMPTS, width(), listRoom()))
-  const heights = () =>
-    panelHeights({
-      rows: props.rows(),
-      listed: listed(),
-      composerRows: composerRows(),
-      needed: card().rows,
-    })
-
-  const activeQuestion = () => props.state().active ?? ""
-  const model = () => sessionModelName(context.data, props.sessionID)
-  const thinkingText = () => (model() ? `${model()} is thinking...` : "thinking...")
-  const placeholder = () => dialogPlaceholder(props.state())
+  onCleanup(() => {
+    context.renderer.off("frame", controller.frameHold)
+    context.renderer.off("frame", controller.frameTyped)
+    context.renderer.keyInput.off("keyrelease", controller.onRelease)
+    controller.dispose()
+  })
 
   return (
     <box
       ref={(element) => {
         panel = element
-        setWidth(element.width)
+        controller.setWidth(element.width)
       }}
       onSizeChange={() => {
-        if (disposing) return
-        setWidth(panel?.width ?? 0)
+        if (controller.disposing()) return
+        controller.setWidth(panel?.width ?? 0)
       }}
       flexDirection="column"
       gap={1}
@@ -972,57 +594,61 @@ export function ThreadDialog(props: {
     >
       <WindowHeader
         theme={theme}
-        row={header}
-        onToggle={toggleList}
+        row={controller.header}
+        onToggle={controller.toggleList}
         onReasoning={props.onReasoning}
         onClose={props.close}
       />
 
-      <Show when={listed()}>
+      <Show when={controller.listed()}>
         <QuickList
           theme={theme}
-          geometry={card()}
-          chosen={chosen()}
-          onChoose={(index) => setChosen(index)}
-          onAsk={askQuick}
+          geometry={controller.card()}
+          chosen={controller.chosen()}
+          onChoose={controller.setChosen}
+          onAsk={(prompt) => {
+            controller.askQuick(prompt)
+          }}
         />
       </Show>
 
       <scrollbox
         ref={(element) => {
-          scroller = element
+          controller.attachScroller(element)
         }}
-        maxHeight={heights().maxHeight}
-        minHeight={heights().minHeight}
+        maxHeight={controller.heights().maxHeight}
+        minHeight={controller.heights().minHeight}
         stickyScroll
         stickyStart="bottom"
         contentOptions={{ minHeight: 0 }}
         scrollbarOptions={{ visible: false }}
-        onMouseScroll={() => queueMicrotask(onScroll)}
+        onMouseScroll={() => queueMicrotask(controller.onScroll)}
       >
         <box flexDirection="column" gap={1} paddingLeft={2} paddingRight={2}>
           <For each={props.state().turns}>
             {(item, index) => (
               <Turn
                 question={item.turn.question}
-                answer={() => answerText(index())}
+                answer={() => controller.answerText(index())}
                 carriedOn={() => gapBelow(props.state().turns, index(), sessionMoved())}
                 anchor={(element) => {
-                  if (index() === turnCount() - 1) held = element
+                  if (index() === controller.turnCount() - 1) controller.attachHeld(element)
                 }}
                 copy={props.copyBlock}
                 selecting={selecting}
-                copyable={() => index() !== turnCount() - 1 || !playback.revealing()}
+                copyable={() =>
+                  index() !== controller.turnCount() - 1 || !controller.playback.revealing()
+                }
                 theme={theme}
                 syntax={props.syntax}
               />
             )}
           </For>
 
-          <Show when={activeQuestion()}>
+          <Show when={controller.activeQuestion()}>
             <box flexDirection="column" gap={1} flexShrink={0}>
               <Turn
-                question={activeQuestion()}
+                question={controller.activeQuestion()}
                 copy={props.copyBlock}
                 selecting={selecting}
                 theme={theme}
@@ -1033,7 +659,7 @@ export function ThreadDialog(props: {
                   {FRAMES[frame()]}
                 </text>
                 <text fg={theme.text.muted} wrapMode="none">
-                  {thinkingText()}
+                  {controller.thinkingText()}
                 </text>
               </box>
             </box>
@@ -1068,12 +694,14 @@ export function ThreadDialog(props: {
                     {`Asked: ${failure().question}`}
                   </text>
                 </Show>
-                <Show when={retryAvailable(props.state(), mode())}>
+                <Show when={controller.retryAvailable()}>
                   <Clickable
                     base={accent}
                     muted={error}
                     label="retry question"
-                    onClick={retryFailed}
+                    onClick={() => {
+                      controller.retryFailed()
+                    }}
                     wrap={false}
                   />
                 </Show>
@@ -1085,28 +713,22 @@ export function ThreadDialog(props: {
 
       <Composer
         theme={theme}
-        placeholder={placeholder}
+        placeholder={controller.placeholder}
         onReady={(element) => {
-          field = element
-          setComposerRows(element.height)
+          controller.attachField(element)
         }}
-        onTyped={() => {
-          setTyped((field?.plainText.length ?? 0) > 0)
-          closeList()
-          if ((field?.plainText.length ?? 0) === 0) return
-          clearing.disarm()
-        }}
-        onSubmit={submit}
+        onTyped={controller.onTyped}
+        onSubmit={controller.submit}
       />
 
       <Footer
         theme={theme}
-        armed={armed()}
-        confirm={confirmText}
-        row={footer}
-        onCopy={copyThread}
-        highlight={() => readingView().newAnswers > 0}
-        onRight={scrollToEnd}
+        armed={controller.armed()}
+        confirm={controller.confirmText}
+        row={controller.footer}
+        onCopy={controller.copyThread}
+        highlight={() => controller.view().newAnswers > 0}
+        onRight={controller.scrollToEnd}
       />
     </box>
   )
