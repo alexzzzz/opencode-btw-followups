@@ -35,7 +35,14 @@ export type GuiMessageClient = {
     readonly list: (input: {
       readonly sessionID: string
       readonly limit?: number
-    }) => Promise<{ readonly data: readonly { readonly type: string }[] }>
+      readonly cursor?: string
+    }) => Promise<{
+      readonly data: readonly { readonly type: string }[]
+      readonly cursor?: {
+        readonly previous?: string | null
+        readonly next?: string | null
+      } | undefined
+    }>
   }
 }
 
@@ -93,12 +100,64 @@ export const readSpokenCount = async (
   sessionID: string,
 ): Promise<number | undefined> => {
   try {
-    const result = await client.message.list({ sessionID, limit: 1000 })
-    if (!result || !Array.isArray(result.data)) return undefined
-    return result.data.filter(
-      (message) => message.type === "user" || message.type === "assistant",
-    ).length
+    let count = 0
+    const seen = new Set<string>()
+    let cursor: string | undefined
+    while (true) {
+      const result = await client.message.list({
+        sessionID,
+        limit: 1000,
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      if (!result || !Array.isArray(result.data)) return undefined
+      count += result.data.filter(
+        (message) => message.type === "user" || message.type === "assistant",
+      ).length
+      const next = result.cursor?.next
+      if (next === undefined || next === null || next === "") return count
+      if (typeof next !== "string" || seen.has(next)) return undefined
+      seen.add(next)
+      cursor = next
+    }
   } catch {
     return undefined
+  }
+}
+
+export type SpokenCountTracker = {
+  readonly read: (sessionID: string) => number | undefined
+  readonly refresh: (sessionID: string) => Promise<void>
+  readonly forget: (sessionID: string) => void
+}
+
+export const createSpokenCountTracker = (
+  client: GuiMessageClient,
+  publish: (counts: ReadonlyMap<string, number>) => void,
+): SpokenCountTracker => {
+  let counts: ReadonlyMap<string, number> = new Map()
+  const requests = new Map<string, number>()
+  let nextRequest = 0
+  return {
+    read: (sessionID) => counts.get(sessionID),
+    async refresh(sessionID) {
+      const seq = ++nextRequest
+      requests.set(sessionID, seq)
+      const count = await readSpokenCount(client, sessionID)
+      if (seq !== requests.get(sessionID)) return
+      if (count === undefined) return
+      if (counts.get(sessionID) === count) return
+      const next = new Map(counts)
+      next.set(sessionID, count)
+      counts = next
+      publish(counts)
+    },
+    forget(sessionID) {
+      requests.delete(sessionID)
+      if (!counts.has(sessionID)) return
+      const next = new Map(counts)
+      next.delete(sessionID)
+      counts = next
+      publish(counts)
+    },
   }
 }
