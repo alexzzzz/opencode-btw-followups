@@ -90,8 +90,6 @@ OpenCode Desktop after deploying so it picks up the new bundle.
 
 ### Install
 
-The package lives in the private registry `https://npm.bunny-kingsnake.ts.net/`.
-
 ```text
 Goal: install @alexzzzz/opencode-btw-followups-plugin and make `/btw` use it instead of the built-in command.
 

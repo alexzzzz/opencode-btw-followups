@@ -63,8 +63,6 @@ shows.
   Deployment and the documented examples use that answer.
 - `scripts/release-smoke.mjs` holds the tested host sets and the clean pack, install, import, and
   deployment check.
-- `scripts/publish-registry.mjs` publishes the packed tarball to the private registry
-  `https://npm.bunny-kingsnake.ts.net/` over SSH.
 - `docs/design.md` holds the measurement behind every rule below, plus the install
   evidence and the packaging rules. Read it before you change the dialog, the prompt, the
   install notes or the build.
