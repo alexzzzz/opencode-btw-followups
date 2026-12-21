@@ -12,6 +12,7 @@ An OpenCode plugin that gives side questions a thread of their own.
   - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Working in the window](#working-in-the-window)
   - [Reasoning in side answers](#reasoning-in-side-answers)
+  - [OpenCode Desktop](#opencode-desktop)
 - [Things to keep in mind](#things-to-keep-in-mind)
 - [Agent instructions](#agent-instructions)
   - [Install](#install)
@@ -67,12 +68,25 @@ If an answer is empty or a request throws an error, the queue pauses. The failed
 
 Side answers use the least reasoning the model offers by default: `off` when it can disable reasoning, otherwise the cheapest level such as `low` or `minimal`. Click the header cell to switch to `reasoning as is`, which follows your session's own reasoning.
 
+### OpenCode Desktop
+
+The same package also runs in OpenCode Desktop. Install it the same way, and keep `-opencode.btw` in the plugins list so the built-in `/btw` stays off.
+
+In a desktop session, type `/btw` followed by your question, or run `Ask a follow-up question` from the command palette. To open the window without a question, run `Open the side thread`, press `Ctrl+Alt+Shift+B` (`Cmd+Option+Shift+B` on macOS), or click the `btw` pill above the composer while work is waiting. The pill shows when a question is in flight, queued, or failed and the window is closed.
+
+The desktop window keeps the same thread, queue, reveal, quick prompts, retry, draft restore, reasoning toggle, whole-thread copy, and two-step clear as the terminal window. Click `copy thread` in the footer or run `Copy the whole side thread` from the command palette. The composer sends on `Enter`; `Shift+Enter` adds a line. `Up` and `Down` recall earlier side questions at the ends of the field, and `Delete` twice in an empty field clears the thread after the warning.
+
+For a local checkout, run `bun run deploy`. It builds the desktop bundle from the current sources
+and copies it beside the terminal sources in the config plugin directory. Reload or restart
+OpenCode Desktop after deploying so it picks up the new bundle.
+
 ## Things to keep in mind
 
 - **Model and context:** The window uses the same model as your session. Each new question sends the whole side thread, so a long thread uses more context. If your session is already close to its context limit, a side question may fail. Side questions and answers stay out of the session's context and transcript.
 - **Tools:** The model cannot use tools in the side window. It cannot read files, run commands, or take other actions. If it tries to use a tool, the answer may fail, and the window shows the question that failed.
 - **Storage:** Threads are kept in memory only. They are lost when OpenCode stops or when you delete the session.
-- **Terminal:** The window needs a terminal that is at least 15 rows tall.
+- **Terminal:** The terminal window needs a terminal that is at least 15 rows tall.
+- **Desktop:** The desktop window opens as a dialog over the session. The `btw` pill appears above the composer when work is outstanding and the window is down.
 
 ## Agent instructions
 
@@ -86,9 +100,9 @@ Goal: install @alexzzzz/opencode-btw-followups and make `/btw` use it instead of
 3. Open `<config>/cli.json` and add `-opencode.btw` to `plugins`. Keep every other entry. This turns off the built-in `/btw`; without it both answer the same command.
 4. Run `opencode plugin list` and check that `btw-followups` is listed.
 5. Run `opencode reload`.
-6. Ask the user to run `/btw` and check that the plugin window opens.
+6. Ask the user to run `/btw` and check that the plugin window opens in the terminal and in OpenCode Desktop.
 
-Done when `/btw` opens the plugin window.
+Done when `/btw` opens the plugin window in both the terminal and OpenCode Desktop.
 
 The path command reports the directory OpenCode uses, including `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR` when they are set. If `cli.json` is missing, create it with `{"$schema":"https://opencode.ai/v2/cli.json","plugins":["*","-opencode.btw"]}`. If a command fails, report it instead of guessing.
 ```
@@ -109,9 +123,9 @@ Goal: remove @alexzzzz/opencode-btw-followups and restore the built-in `/btw`.
 3. Open `<config>/cli.json` and remove `-opencode.btw` from `plugins`. Keep every other entry. This lets the built-in `/btw` load again.
 4. Run `opencode plugin list` and check that `btw-followups` is gone.
 5. Run `opencode reload`.
-6. Ask the user to run `/btw` and check that the built-in command opens.
+6. Ask the user to run `/btw` and check that the built-in command opens in the terminal and in OpenCode Desktop.
 
-Done when `/btw` opens the built-in command.
+Done when `/btw` opens the built-in command in both the terminal and OpenCode Desktop.
 
 If `cli.json` is missing, the built-in `/btw` is already on. If `btw-followups` still appears with a local path, report it and do not delete files. If a command fails, report it instead of guessing.
 ```

@@ -8,6 +8,8 @@
     "btw",
     "followups",
     "tui",
+    "gui",
+    "desktop",
     "dialog"
   ],
   "license": "WTFPL-2.0",
@@ -27,7 +29,8 @@
   "exports": {
     ".": "./dist/index.js",
     "./tui": "./dist/tui.js",
-    "./contract": "./dist/contract.js"
+    "./contract": "./dist/contract.js",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "main": "./dist/index.js",
   "files": [
@@ -41,7 +44,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.gui.json --noEmit",
     "test": "bun test",
     "check": "bun run typecheck && bun test && bun run build",
     "release:smoke": "bun run check && node scripts/release-smoke.mjs",

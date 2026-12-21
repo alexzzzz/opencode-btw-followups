@@ -14,6 +14,8 @@ export const entrypoints = [
   { name: "contract", path: "dist/contract.js", specifier: `${packageName}/contract`, id: "btw-followups.reasoning" },
 ]
 
+export const guiEntrypoint = "dist/gui-experimental.cjs"
+
 export const compatibility = [
   {
     name: "minimum",
@@ -91,6 +93,7 @@ async function pack(source, destination) {
   for (const entry of entrypoints) {
     if (!files.has(entry.path)) throw new Error(`The package is missing ${entry.path}`)
   }
+  if (!files.has(guiEntrypoint)) throw new Error(`The package is missing ${guiEntrypoint}`)
   return join(destination, packed[0].filename)
 }
 
@@ -107,7 +110,19 @@ async function consumer(destination, tarball, host) {
         `const ${entry.name} = await import(${JSON.stringify(entry.specifier)})`,
         `if (${entry.name}.default?.id !== ${JSON.stringify(entry.id)}) throw new Error("The ${entry.name} entrypoint has the wrong export")`,
       ]),
-      `console.log("Imported the ${entrypoints.map((entry) => entry.name).join(", ")} entrypoints")`,
+      `import { readFileSync } from "node:fs"`,
+      `const guiCode = readFileSync(new URL("./node_modules/${packageName}/${guiEntrypoint}", import.meta.url), "utf8")`,
+      `const guiModule = { exports: {} }`,
+      `const guiRequire = (id) => {`,
+      `  if (id === "@opencode/plugin/gui") return { Plugin: { define: (value) => value }, Command: "Command", ComposerPill: "ComposerPill", Style: "Style" }`,
+      `  if (id === "@opencode/plugin/rpc") return { Rpc: { define: (value) => value } }`,
+      `  if (id === "solid-js") return { createSignal: (value) => [() => value, () => {}] }`,
+      `  if (id === "solid-js/web") return new Proxy({}, { get: () => () => {} })`,
+      `  throw new Error("Unexpected GUI require " + id)`,
+      `}`,
+      `new Function("module", "exports", "require", guiCode)(guiModule, guiModule.exports, guiRequire)`,
+      `if (typeof guiModule.exports.default?.setup !== "function") throw new Error("The gui entrypoint has no setup")`,
+      `console.log("Imported the ${entrypoints.map((entry) => entry.name).join(", ")} and gui entrypoints")`,
       "",
     ].join("\n"),
   )
@@ -170,6 +185,9 @@ async function deploy(source, destination, env, expected, absent) {
   run(process.execPath, [join(source, "scripts", "deploy.mjs")], { cwd: destination, env })
   const target = join(expected, "plugins", "btw-followups")
   if (!existsSync(join(target, "tui.tsx"))) throw new Error(`Deploy did not write ${target}`)
+  if (!existsSync(join(target, "gui-experimental.cjs"))) {
+    throw new Error(`Deploy did not write the GUI bundle to ${target}`)
+  }
   if (absent && existsSync(join(absent, "plugins", "btw-followups"))) {
     throw new Error(`Deploy also wrote the non-canonical directory ${absent}`)
   }

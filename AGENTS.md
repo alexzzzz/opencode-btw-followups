@@ -17,8 +17,11 @@ source archive, installs it against the minimum and current host sets, imports e
 and checks deployment against the real host binaries. `npm publish` runs the same gate.
 
 The running TUI loads this plugin from `<config>/plugins/btw-followups` rather than from the
-tree, so `bun run deploy` copies the sources there and `bun run deploy:check` says whether the
-copy is behind. A change the copy does not hold is a change the window never shows.
+tree, so `bun run deploy` copies the sources there and builds the desktop GUI bundle from the
+current sources as `gui-experimental.cjs`, and `bun run deploy:check` says whether the copy is
+behind. When the expected GUI bundle cannot be built, an installed bundle is an orphan: the check
+exits nonzero and deploy removes it. A change the copy does not hold is a change the window never
+shows.
 
 ## Where things are
 
@@ -33,8 +36,18 @@ copy is behind. A change the copy does not hold is a change the window never sho
 - `src/pointer.ts` turns one top-level block of an answer into the text a click copies, and finds
   the block under the pointer for the rail beside it.
 - `src/contract.ts` is the RPC contract both halves import, and the third package export.
+- `src/gui/index.tsx` is the desktop entrypoint: commands, the composer pill and the dialog
+  controller. `src/gui/dialog.tsx` is the desktop window, `src/gui/selection.ts` is its DOM
+  selection guard and `src/gui/styles.ts` is its stylesheet.
+- `src/gui-model.ts` reads the session model and spoken-message count through the desktop
+  client, `src/gui-session.ts` runs its deleted-session event stream and serial model refresh,
+  and `src/copy.ts` formats a whole side thread for copying in both halves.
 - `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
-  resolver for both entrypoints.
+  resolver for the terminal entrypoint. The desktop entrypoint uses `src/gui-model.ts` instead.
+- `src/dialog.ts` holds the shared dialog helpers (reveal, clear-confirmation timer wiring,
+  mode and placeholder, clear and retry availability, selection and question action flows),
+  `src/reading.ts` holds the reading state machine and reading equality, and `src/quick.ts` owns
+  the quick-list key decision. Both dialogs consume these helpers.
 - `src/prompt.ts`, `src/layout.ts`, `src/quick.ts`, `src/state.ts`, `src/footer.ts`,
   `src/header.ts`, `src/interaction.ts`, `src/playback.ts`, `src/reasoning.ts`,
   `src/reasoning-settings.ts` (the terminal-side reasoning setting controller),
@@ -72,9 +85,12 @@ copies drift.
 - Store each turn with the count of `user` and `assistant` messages the session held when its
   answer landed. Count only those two kinds, because an `idle` marker or a `shell` call is
   something the session did, not something anyone said. The transcript draws a line between
-  two turns whose counts differ, and draws it the moment a question is asked. The count comes
-  from `context.data.session.message`, so a host that leaves that cache empty for a session
-  shows no line at all.
+  two turns whose counts differ, and draws it the moment a question is asked. The terminal reads
+  the count from `context.data.session.message`, so a host that leaves that cache empty for a
+  session shows no line at all. The desktop GUI half has no reactive message cache and walks
+  every page of `client.message.list` through its next cursor (`src/gui-model.ts`), treating a
+  repeated cursor or any failed page as an unavailable count; a refresh with no count keeps the
+  previous value, and a deleted session forgets its count and request sequence.
 - Treat an empty answer as a failure and store nothing. The failure names both causes, the
   tool attempt and a reply cut short, and repeats the question. Put the original failed batch
   back at the front of the pending queue, pause automatic draining, and resume only when the
@@ -97,6 +113,12 @@ copies drift.
 - One window serves every session and names the session it is up for. Running the command in
   another session takes the window down without ending anything, so the thread, the request in
   flight and the queue stay in their session.
+- Keep behavior that is not renderer-specific shared between the two dialogs, because copies
+  drift: `src/dialog.ts` owns reveal, clear-confirmation timer wiring, mode and placeholder,
+  clear and retry availability, selection and question action flows; `src/quick.ts` owns the
+  quick-list key decision; `src/reading.ts` owns reading equality; `src/interaction.ts` owns the
+  clear predicate behind both the terminal bindings and hints. Both dialogs consume these
+  helpers without wrapping or rebuilding their renderers.
 - Closing the window ends the window alone and lets a request in flight finish, because a
   question that was asked is not un-asked by closing the view: the queue keeps draining while
   no window is up and answers everything that was asked. A deleted session calls that request
@@ -274,7 +296,10 @@ copies drift.
   apart.
 - Hold the rail off, and hold the block copy, the quick prompts and whole-thread copy off, while a
   selection is being dragged or already holds text, because a reader who drags to copy by hand is
-  not asking for the block. `selecting()` in `src/window.tsx` is the one guard behind all four.
+  not asking for the block. `selectionActive` in `src/dialog.ts` is the shared decision; the
+  terminal reads it from the renderer selection and the desktop tracks pointer drags beside the
+  DOM selection. Every whole-thread copy path in both halves, the footer click and the command
+  palette action included, checks it.
 
 ### The session prompt
 
@@ -292,9 +317,10 @@ copies drift.
   `test/interaction.test.ts` holds it in place.
 - Ask a pick in the side thread, which is what both a click and `Enter` do, because the prompts
   are the window's own and a side question leaves the conversation alone.
-- Copy the whole thread on `Ctrl+Shift+C`, from the "Copy the whole side thread" command palette
-  action and from `copy thread` in the footer. The key is free in the supported host keymaps, and
-  every path keeps the selection guard and the existing clipboard feedback.
+- Copy the whole thread on `Ctrl+Shift+C` in the terminal and from the "Copy the whole side
+  thread" command palette action and from `copy thread` in the footer in both halves. The key is
+  free in the supported host keymaps, and every path keeps the shared selection guard and the
+  existing clipboard feedback.
 - Report the unsupported reasoning state from the toggle instead of changing the setting, because
   a setting changed where it cannot take effect has no visible result, and a reader told that
   reasoning is off while the answer still thinks has been told something false. The header cell

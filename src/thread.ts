@@ -1,3 +1,4 @@
+import { sameReading } from "./reading.ts"
 import { remembered } from "./history.ts"
 import { thread as buildPrompt } from "./prompt.ts"
 import {
@@ -189,6 +190,9 @@ export const createSessionThread = (adapters: ThreadAdapters): SessionThread => 
     },
     crash: unexpected,
     remember(sessionID, draft, place) {
+      if (!sides.has(sessionID) && draft === "") return
+      const state = view(sessionID)
+      if (state.draft === draft && sameReading(state.place, place)) return
       edit(sessionID, { draft, place })
     },
     dispose() {

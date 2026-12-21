@@ -18,5 +18,6 @@
     "jsx": "preserve",
     "jsxImportSource": "@opentui/solid"
   },
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  "exclude": ["src/gui"]
 }

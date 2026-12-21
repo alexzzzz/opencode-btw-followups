@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createReading } from "../src/reading.ts"
+import { createReading, sameReading, sameReadingView } from "../src/reading.ts"
 import type { Scrollbox } from "../src/reading.ts"
 import type { Reading } from "../src/state.ts"
 
@@ -263,5 +263,38 @@ describe("restoring the reading position", () => {
     reading.onFrame(box, 0, undefined, false)
     expect(scrolled).toEqual([20])
     expect(reading.view().place).toBeUndefined()
+  })
+})
+
+describe("reading view equality", () => {
+  const place: Reading = { top: 20, height: 10, scrollHeight: 100 }
+  const base = {
+    above: 2,
+    below: 3,
+    newAnswers: 1,
+    hold: true,
+    place,
+  }
+
+  test("views with the same measurements and saved place are equal", () => {
+    expect(sameReadingView(base, { ...base })).toBe(true)
+  })
+
+  test("each measurement takes part in the comparison", () => {
+    expect(sameReadingView(base, { ...base, above: 9 })).toBe(false)
+    expect(sameReadingView(base, { ...base, below: 9 })).toBe(false)
+    expect(sameReadingView(base, { ...base, newAnswers: 9 })).toBe(false)
+    expect(sameReadingView(base, { ...base, hold: false })).toBe(false)
+    expect(sameReadingView(base, { ...base, place: { ...place, top: 21 } })).toBe(false)
+    expect(sameReadingView(base, { ...base, place: undefined })).toBe(false)
+  })
+
+  test("saved places compare by value", () => {
+    expect(sameReading(place, { ...place })).toBe(true)
+    expect(sameReading(undefined, undefined)).toBe(true)
+    expect(sameReading(place, undefined)).toBe(false)
+    expect(sameReading(place, { ...place, height: 11 })).toBe(false)
+    expect(sameReading(place, { ...place, scrollHeight: 101 })).toBe(false)
+    expect(sameReadingView(base, { ...base, place: { ...place } })).toBe(true)
   })
 })

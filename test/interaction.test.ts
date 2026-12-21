@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import {
   bindings,
+  canClearThread,
   footerMode,
   hints,
   opensFromSession,
@@ -91,6 +92,22 @@ describe("the key table", () => {
     expect(clear(mode({ waiting: true }))?.enabled()).toBe(false)
     expect(clear(mode({ typed: true }))?.enabled()).toBe(false)
     expect(clear(mode({ listed: true }))?.enabled()).toBe(false)
+    expect(clear(mode({ hasTurns: false }))?.enabled()).toBe(false)
+  })
+
+  test("the clear bind and hint share one clear predicate", () => {
+    const clear = (m: InteractionMode) =>
+      bindings(() => m).find((binding) => binding.bind === "delete")
+    for (const m of [
+      mode(),
+      mode({ hasTurns: false }),
+      mode({ waiting: true }),
+      mode({ typed: true }),
+      mode({ listed: true }),
+    ]) {
+      expect(clear(m)?.enabled()).toBe(canClearThread(m))
+      expect(hints(m, 200).some(([key]) => key === "delete")).toBe(canClearThread(m))
+    }
   })
 
   test("Enter retries only an idle failed thread with an empty composer", () => {

@@ -25,7 +25,7 @@ const REASONING_LABELS = {
   unsupported: { full: "reasoning n/a", short: "reason n/a", least: "n/a" },
 } as const
 
-const reasoningLabel = (
+export const reasoningLabel = (
   state: ReasoningState,
   wording: keyof (typeof REASONING_LABELS)["on"],
 ): string => {
