@@ -90,18 +90,15 @@ function upload(source, remoteDest) {
   run("scp", ["-O", "-q", source, `${SSH_HOST}:${remoteDest}`])
 }
 
-export function planFailedPublishCleanup({
-  metadataCommitted,
-  tarballUploaded,
-  tarballMoved,
-  tarballTempRemote,
-  tarballFinalRemote,
-}) {
-  if (metadataCommitted) return []
-  const paths = []
-  if (tarballUploaded && tarballTempRemote) paths.push(tarballTempRemote)
-  if (tarballMoved && tarballFinalRemote) paths.push(tarballFinalRemote)
-  return paths
+export function planFailedPublishCleanup({ progress, paths }) {
+  if (progress === "metadata-committed") return []
+  const cleanup = []
+  if (progress === "tarball-moved" && paths.metadataTemp) cleanup.push(paths.metadataTemp)
+  if (progress === "tarball-upload-attempted" || progress === "tarball-moved") {
+    if (paths.tarballTemp) cleanup.push(paths.tarballTemp)
+  }
+  if (progress === "tarball-moved" && paths.tarballFinal) cleanup.push(paths.tarballFinal)
+  return cleanup
 }
 
 export function removeFailedPublishFiles(paths, remove) {
@@ -110,6 +107,10 @@ export function removeFailedPublishFiles(paths, remove) {
       remove(path)
     } catch {}
   }
+}
+
+function removeRemoteFile(path) {
+  return run("ssh", [SSH_HOST, `rm -f '${path}'`], { allowFail: true })
 }
 
 async function main() {
@@ -131,12 +132,12 @@ async function main() {
 
   const packageSnapshot = readFileSync(packageJsonPath)
   const tempDir = mkdtempSync(join(tmpdir(), `${shortName}-pack-`))
-  let uploadedMetadata = false
-  let metadataTempRemote = null
-  let tarballTempRemote = null
-  let remoteTarballFinal = null
-  let tarballUploaded = false
-  let tarballMoved = false
+  let publishProgress = "before-upload"
+  const remotePaths = {
+    metadataTemp: null,
+    tarballTemp: null,
+    tarballFinal: null,
+  }
 
   function restore() {
     writeFileSync(packageJsonPath, packageSnapshot)
@@ -196,40 +197,34 @@ async function main() {
     const metadataPath = join(tempDir, shortName)
     writeFileSync(metadataPath, `${JSON.stringify(packument)}\n`)
     const stamp = `${Date.now()}-${process.pid}`
-    metadataTempRemote = `${REMOTE_ROOT}/.metadata-${shortName}-${stamp}.tmp`
-    tarballTempRemote = `${REMOTE_ROOT}/.tarball-${shortName}-${stamp}.tmp`
+    const metadataTempRemote = `${REMOTE_ROOT}/.metadata-${shortName}-${stamp}.tmp`
+    const tarballTempRemote = `${REMOTE_ROOT}/.tarball-${shortName}-${stamp}.tmp`
 
     const remoteTarballDir = `${REMOTE_ROOT}/tarballs/${scope}/${shortName}`
-    remoteTarballFinal = `${remoteTarballDir}/${tarballName}`
+    const remoteTarballFinal = `${remoteTarballDir}/${tarballName}`
     const remoteMetadataDir = `${REMOTE_ROOT}/${scope}`
     const remoteMetadataFinal = `${remoteMetadataDir}/${shortName}`
+    remotePaths.tarballTemp = tarballTempRemote
+    remotePaths.tarballFinal = remoteTarballFinal
 
     run("ssh", [SSH_HOST, `mkdir -p '${remoteMetadataDir}' '${remoteTarballDir}' && chmod 755 '${remoteMetadataDir}' '${remoteTarballDir}'`])
+    publishProgress = "tarball-upload-attempted"
     upload(tarballLocal, tarballTempRemote)
-    tarballUploaded = true
     run("ssh", [SSH_HOST, `chmod 644 '${tarballTempRemote}' && mv -f '${tarballTempRemote}' '${remoteTarballFinal}'`])
-    tarballMoved = true
+    publishProgress = "tarball-moved"
+    remotePaths.metadataTemp = metadataTempRemote
     upload(metadataPath, metadataTempRemote)
     run("ssh", [SSH_HOST, `chmod 644 '${metadataTempRemote}' && mv -f '${metadataTempRemote}' '${remoteMetadataFinal}'`])
-    uploadedMetadata = true
+    publishProgress = "metadata-committed"
 
     console.log(`published ${pkg.name}@${version}`)
     console.log(`  ${tarballUrl}`)
     console.log(`  ${REGISTRY_URL}/${encodeURIComponent(pkg.name)}`)
   } catch (error) {
-    if (!uploadedMetadata) restore()
-    if (metadataTempRemote) {
-      run("ssh", [SSH_HOST, `rm -f '${metadataTempRemote}'`], { allowFail: true })
-    }
+    if (publishProgress !== "metadata-committed") restore()
     removeFailedPublishFiles(
-      planFailedPublishCleanup({
-        metadataCommitted: uploadedMetadata,
-        tarballUploaded,
-        tarballMoved,
-        tarballTempRemote,
-        tarballFinalRemote: remoteTarballFinal,
-      }),
-      (path) => run("ssh", [SSH_HOST, `rm -f '${path}'`], { allowFail: true }),
+      planFailedPublishCleanup({ progress: publishProgress, paths: remotePaths }),
+      removeRemoteFile,
     )
     console.error(`publish failed: ${error.message}`)
     process.exit(1)
