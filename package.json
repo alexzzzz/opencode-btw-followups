@@ -1,5 +1,5 @@
 {
-  "name": "@alexzzzz/opencode-btw-followups",
+  "name": "@alexzzzz/opencode-btw-followups-plugin",
   "version": "2.2.0",
   "description": "OpenCode plugin that replaces the built-in /btw with a side question dialog that keeps a thread of follow-up questions",
   "keywords": [
@@ -39,9 +39,6 @@
     "README.md",
     "LICENSE"
   ],
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.gui.json --noEmit",
@@ -52,7 +49,8 @@
     "deploy:check": "node scripts/deploy.mjs --check",
     "config:path": "node scripts/config-dir.mjs",
     "prepack": "bun run build",
-    "prepublishOnly": "bun run release:smoke"
+    "prepublishOnly": "bun run release:smoke",
+    "publish:registry": "node scripts/publish-registry.mjs"
   },
   "dependencies": {
     "@opencode/plugin": "^2.0.19"

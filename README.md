@@ -1,8 +1,6 @@
-# @alexzzzz/opencode-btw-followups
+# @alexzzzz/opencode-btw-followups-plugin
 
 An OpenCode plugin that gives side questions a thread of their own.
-
-[![npm](https://img.shields.io/npm/v/@alexzzzz/opencode-btw-followups)](https://www.npmjs.com/package/@alexzzzz/opencode-btw-followups)
 
 ## Contents
 
@@ -93,10 +91,10 @@ OpenCode Desktop after deploying so it picks up the new bundle.
 ### Install
 
 ```text
-Goal: install @alexzzzz/opencode-btw-followups and make `/btw` use it instead of the built-in command.
+Goal: install @alexzzzz/opencode-btw-followups-plugin and make `/btw` use it instead of the built-in command.
 
 1. Run `opencode debug paths config`. Use the printed directory as `<config>`.
-2. Run `opencode plugin add @alexzzzz/opencode-btw-followups`.
+2. Run `opencode plugin add @alexzzzz/opencode-btw-followups-plugin`.
 3. Open `<config>/cli.json` and add `-opencode.btw` to `plugins`. Keep every other entry. This turns off the built-in `/btw`; without it both answer the same command.
 4. Run `opencode plugin list` and check that `btw-followups` is listed.
 5. Run `opencode reload`.
@@ -110,15 +108,15 @@ The path command reports the directory OpenCode uses, including `XDG_CONFIG_HOME
 ### Update
 
 ```text
-Run `opencode plugin update @alexzzzz/opencode-btw-followups`.
+Run `opencode plugin update @alexzzzz/opencode-btw-followups-plugin`.
 ```
 
 ### Remove
 
 ```text
-Goal: remove @alexzzzz/opencode-btw-followups and restore the built-in `/btw`.
+Goal: remove @alexzzzz/opencode-btw-followups-plugin and restore the built-in `/btw`.
 
-1. Run `opencode plugin remove @alexzzzz/opencode-btw-followups`.
+1. Run `opencode plugin remove @alexzzzz/opencode-btw-followups-plugin`.
 2. Run `opencode debug paths config`. Use the printed directory as `<config>`.
 3. Open `<config>/cli.json` and remove `-opencode.btw` from `plugins`. Keep every other entry. This lets the built-in `/btw` load again.
 4. Run `opencode plugin list` and check that `btw-followups` is gone.

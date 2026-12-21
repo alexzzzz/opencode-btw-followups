@@ -6,7 +6,7 @@ import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
-const packageName = "@alexzzzz/opencode-btw-followups"
+const packageName = "@alexzzzz/opencode-btw-followups-plugin"
 
 export const entrypoints = [
   { name: "server", path: "dist/index.js", specifier: packageName, id: "btw-followups" },

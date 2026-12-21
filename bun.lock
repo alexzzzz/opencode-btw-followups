@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "opencode-btw-plugin",
+      "name": "@alexzzzz/opencode-btw-followups-plugin",
       "dependencies": {
         "@opencode/plugin": "^2.0.19",
       },

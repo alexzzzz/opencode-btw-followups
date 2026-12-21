@@ -1,4 +1,4 @@
-# @alexzzzz/opencode-btw-followups
+# @alexzzzz/opencode-btw-followups-plugin
 
 The package is an OpenCode V2 plugin that replaces the built-in `/btw` with a side question
 dialog that keeps a thread.
