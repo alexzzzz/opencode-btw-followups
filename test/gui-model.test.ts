@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import {
+  createSpokenCountTracker,
   readSessionModel,
   readSpokenCount,
   type GuiMessageClient,
@@ -143,6 +144,27 @@ describe("the GUI spoken count", () => {
     },
   })
 
+  const pages = (
+    entries: readonly {
+      readonly types: readonly string[]
+      readonly next?: string | null
+    }[],
+  ): GuiMessageClient => {
+    let index = 0
+    return {
+      message: {
+        list: async () => {
+          const page = entries[Math.min(index, entries.length - 1)]!
+          index += 1
+          return {
+            data: page.types.map((type) => ({ type })),
+            ...(page.next === undefined ? {} : { cursor: { next: page.next } }),
+          }
+        },
+      },
+    }
+  }
+
   test("counts only user and assistant messages", async () => {
     expect(await readSpokenCount(messages(["user", "assistant", "idle", "system"]), "ses_a")).toBe(2)
   })
@@ -156,5 +178,211 @@ describe("the GUI spoken count", () => {
       },
     }
     expect(await readSpokenCount(failing, "ses_a")).toBeUndefined()
+  })
+
+  test("counts across multiple pages past 1000 messages", async () => {
+    const firstPage = Array.from({ length: 1000 }, () => "user")
+    const result = await readSpokenCount(
+      pages([
+        { types: firstPage, next: "page-2" },
+        { types: ["assistant", "idle", "assistant"], next: null },
+      ]),
+      "ses_a",
+    )
+    expect(result).toBe(1002)
+  })
+
+  test("follows the next cursor and stops at cursor exhaustion", async () => {
+    const seen: Array<{ readonly cursor: string | undefined; readonly limit: number | undefined }> = []
+    const client: GuiMessageClient = {
+      message: {
+        list: async (input) => {
+          seen.push({ cursor: input.cursor, limit: input.limit })
+          if (input.cursor === undefined) {
+            return {
+              data: [{ type: "user" }],
+              cursor: { next: "page-2" },
+            }
+          }
+          if (input.cursor === "page-2") {
+            return {
+              data: [{ type: "assistant" }],
+              cursor: { next: "page-3" },
+            }
+          }
+          return { data: [{ type: "user" }], cursor: { next: null } }
+        },
+      },
+    }
+    expect(await readSpokenCount(client, "ses_a")).toBe(3)
+    expect(seen.map((entry) => entry.cursor)).toEqual([undefined, "page-2", "page-3"])
+    expect(seen.every((entry) => entry.limit === 1000)).toBe(true)
+  })
+
+  test("an exact page boundary with no next cursor is counted once", async () => {
+    let calls = 0
+    const client: GuiMessageClient = {
+      message: {
+        list: async () => {
+          calls += 1
+          return {
+            data: Array.from({ length: 1000 }, () => ({ type: "user" })),
+            cursor: { next: null },
+          }
+        },
+      },
+    }
+    expect(await readSpokenCount(client, "ses_a")).toBe(1000)
+    expect(calls).toBe(1)
+  })
+
+  test("an empty session has a count of zero", async () => {
+    expect(await readSpokenCount(pages([{ types: [], next: null }]), "ses_a")).toBe(0)
+  })
+
+  test("a failure on a later page leaves the count unknown", async () => {
+    const client: GuiMessageClient = {
+      message: {
+        list: async (input) => {
+          if (input.cursor === undefined) {
+            return {
+              data: [{ type: "user" }, { type: "assistant" }],
+              cursor: { next: "page-2" },
+            }
+          }
+          throw new Error("page failed")
+        },
+      },
+    }
+    expect(await readSpokenCount(client, "ses_a")).toBeUndefined()
+  })
+})
+
+describe("the GUI spoken count tracker", () => {
+  type Page = {
+    readonly data: readonly { readonly type: string }[]
+    readonly cursor: { readonly next?: string | null }
+  }
+
+  const deferred = <Value,>() => {
+    let resolve!: (value: Value) => void
+    const promise = new Promise<Value>((done) => {
+      resolve = done
+    })
+    return { promise, resolve }
+  }
+
+  const page = (types: readonly string[]): Page => ({
+    data: types.map((type) => ({ type })),
+    cursor: { next: null },
+  })
+
+  test("keeps the previous count on a failed refresh and recovers later", async () => {
+    let outcome: "ok" | "fail" = "ok"
+    let types: readonly string[] = ["user", "assistant"]
+    const published: Array<ReadonlyMap<string, number>> = []
+    const tracker = createSpokenCountTracker(
+      {
+        message: {
+          list: async () => {
+            if (outcome === "fail") throw new Error("offline")
+            return page(types)
+          },
+        },
+      },
+      (counts) => published.push(counts),
+    )
+
+    await tracker.refresh("ses_a")
+    expect(tracker.read("ses_a")).toBe(2)
+    expect(published).toHaveLength(1)
+
+    await tracker.refresh("ses_a")
+    expect(tracker.read("ses_a")).toBe(2)
+    expect(published).toHaveLength(1)
+
+    outcome = "fail"
+    await tracker.refresh("ses_a")
+    expect(tracker.read("ses_a")).toBe(2)
+    expect(published).toHaveLength(1)
+
+    outcome = "ok"
+    types = ["user", "assistant", "assistant"]
+    await tracker.refresh("ses_a")
+    expect(tracker.read("ses_a")).toBe(3)
+    expect(published).toHaveLength(2)
+  })
+
+  test("ignores an older refresh that finishes after a newer one", async () => {
+    const pending: Array<ReturnType<typeof deferred<Page>>> = []
+    const tracker = createSpokenCountTracker(
+      {
+        message: {
+          list: (() => {
+            const request = deferred<Page>()
+            pending.push(request)
+            return request.promise
+          }) as unknown as GuiMessageClient["message"]["list"],
+        },
+      },
+      () => {},
+    )
+
+    const older = tracker.refresh("ses_a")
+    const newer = tracker.refresh("ses_a")
+    pending[1]!.resolve(page(["user", "assistant"]))
+    await newer
+    expect(tracker.read("ses_a")).toBe(2)
+
+    pending[0]!.resolve(page(["user"]))
+    await older
+    expect(tracker.read("ses_a")).toBe(2)
+  })
+
+  test("forgetting a session removes only its count and ignores a late result", async () => {
+    const pending: Array<{
+      readonly sessionID: string
+      readonly request: ReturnType<typeof deferred<Page>>
+    }> = []
+    const published: Array<ReadonlyMap<string, number>> = []
+    const tracker = createSpokenCountTracker(
+      {
+        message: {
+          list: ((input: { readonly sessionID: string }) => {
+            const request = deferred<Page>()
+            pending.push({ sessionID: input.sessionID, request })
+            return request.promise
+          }) as unknown as GuiMessageClient["message"]["list"],
+        },
+      },
+      (counts) => published.push(counts),
+    )
+
+    const firstA = tracker.refresh("ses_a")
+    const firstB = tracker.refresh("ses_b")
+    pending.find((entry) => entry.sessionID === "ses_a")!.request.resolve(
+      page(["user", "assistant"]),
+    )
+    pending.find((entry) => entry.sessionID === "ses_b")!.request.resolve(
+      page(["user", "assistant", "user", "assistant", "assistant"]),
+    )
+    await Promise.all([firstA, firstB])
+    expect(tracker.read("ses_a")).toBe(2)
+    expect(tracker.read("ses_b")).toBe(5)
+
+    const lateA = tracker.refresh("ses_a")
+    tracker.forget("ses_a")
+    expect(tracker.read("ses_a")).toBeUndefined()
+    expect(tracker.read("ses_b")).toBe(5)
+    expect(published.at(-1)?.has("ses_a")).toBe(false)
+    expect(published.at(-1)?.get("ses_b")).toBe(5)
+
+    const late = pending.at(-1)!
+    expect(late.sessionID).toBe("ses_a")
+    late.request.resolve(page(["user", "user", "user"]))
+    await lateA
+    expect(tracker.read("ses_a")).toBeUndefined()
+    expect(tracker.read("ses_b")).toBe(5)
+    expect(published.at(-1)?.has("ses_a")).toBe(false)
   })
 })
