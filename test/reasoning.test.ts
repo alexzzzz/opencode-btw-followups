@@ -154,6 +154,21 @@ describe("reasoningOptions", () => {
     ).toEqual({ state: "unsupported" })
   })
 
+  test("a Codex model that always reasons is unsupported", () => {
+    for (const modelID of ["gpt-5.1-codex", "gpt-5.1-codex-mini", "gpt-5.2-codex"]) {
+      expect(
+        off({ providerID: "openai", modelID, package: "@opencode/ai/providers/openai" }),
+      ).toEqual({ state: "unsupported" })
+      expect(
+        off({
+          providerID: "gateway",
+          modelID,
+          package: "@opencode/ai/providers/openai-compatible",
+        }),
+      ).toEqual({ state: "unsupported" })
+    }
+  })
+
   test("an o-series model that always reasons is unsupported", () => {
     expect(
       off({ providerID: "openai", modelID: "o3-mini", package: "@opencode/ai/providers/openai" }),
@@ -318,6 +333,33 @@ describe("catalogue variants", () => {
     expect(reasoningOptions(model, false)).toEqual({
       state: "applied",
       options: { reasoningEffort: "none" },
+    })
+  })
+
+  test("a Codex model keeps its catalogue off variant", () => {
+    const model = gateway("gpt-5.1-codex", [
+      { settings: { reasoningEffort: "none" } },
+      { settings: { reasoningEffort: "high" } },
+    ])
+    expect(reasoningOptions(model, false)).toEqual({
+      state: "applied",
+      options: { reasoningEffort: "none" },
+    })
+  })
+
+  test("a Codex model keeps its reduced catalogue variant", () => {
+    const model = gateway("gpt-5.1-codex-mini", [{ settings: { reasoningEffort: "low" } }])
+    expect(reasoningOptions(model, false)).toEqual({
+      state: "reduced",
+      level: "low",
+      options: { reasoningEffort: "low" },
+    })
+  })
+
+  test("a Codex model that requires reasoning stays unsupported", () => {
+    const model = gateway("gpt-5.1-codex", [{ settings: { reasoningEffort: "none" } }])
+    expect(reasoningOptions({ ...model, compatibility: { requireReasoning: true } }, false)).toEqual({
+      state: "unsupported",
     })
   })
 
