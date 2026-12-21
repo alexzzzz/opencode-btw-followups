@@ -26,7 +26,6 @@ import type { Plugin } from "@opencode/plugin/tui"
 import { usePlugin } from "@opencode/plugin/tui"
 import {
   bindings,
-  retryQuestion,
   type Binding,
   type InteractionMode,
   type Intent,
@@ -44,7 +43,7 @@ import {
 } from "./footer.ts"
 import { COMPOSER_ROWS, listTranscriptRoom, panelHeights, windowFits } from "./layout.ts"
 import { RAIL } from "./rail.ts"
-import { createReading, type ReadingView, type Scrollbox } from "./reading.ts"
+import { createReading, sameReadingView, type Scrollbox } from "./reading.ts"
 import {
   CLOSE_LABEL,
   HEADER_GAP,
@@ -72,8 +71,13 @@ import {
   quickChoiceScroll,
   type QuickCardGeometry,
 } from "./quick.ts"
-import { createAnswerPlayback, type Timer } from "./playback.ts"
-import { createClearConfirm } from "./confirm.ts"
+import {
+  createAnswerReveal,
+  createDialogClearConfirm,
+  dialogMode,
+  dialogPlaceholder,
+  retryAvailable,
+} from "./dialog.ts"
 import { gapBelow, type Failure, type Reading, type SideState } from "./state.ts"
 
 type Theme = Plugin.Context["theme"]
@@ -553,13 +557,7 @@ export function ThreadDialog(props: {
   let disposing = false
 
   const reading = createReading(props.state().place, props.state().turns.length)
-  const sameView = (before: ReadingView, now: ReadingView) =>
-    before.above === now.above &&
-    before.below === now.below &&
-    before.newAnswers === now.newAnswers &&
-    before.hold === now.hold &&
-    before.place === now.place
-  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameView })
+  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameReadingView })
   const sync = () => setReadingView(reading.view())
   const device: Scrollbox = {
     get scrollTop() {
@@ -589,30 +587,11 @@ export function ThreadDialog(props: {
   }
   const box = (): Scrollbox | undefined => (scroller ? device : undefined)
 
-  const [revealed, setRevealed] = createSignal(0)
-  const timer: Timer = {
-    every(ms, tick) {
-      const id = setInterval(() => {
-        tick()
-        setRevealed((n) => n + 1)
-      }, ms)
-      return () => clearInterval(id)
-    },
-  }
-  const playableTurns = createMemo(() => props.state().turns.map((item) => item.turn))
-  const sessionMoved = createMemo(() => props.sessionMoved())
-  const playback = createAnswerPlayback(
+  const { playback, answerText, playingTurn } = createAnswerReveal(
     props.sessionID,
-    () => playableTurns(),
-    timer,
+    () => props.state(),
   )
-  const answerText = (index: number) => {
-    const turns = playableTurns()
-    const answer = turns[index]?.answer ?? ""
-    if (index !== turns.length - 1) return answer.trimEnd()
-    revealed()
-    return playback.text(index)
-  }
+  const sessionMoved = createMemo(() => props.sessionMoved())
   const frame = useSpinnerFrame(() => Boolean(props.state().active))
   const [width, setWidth] = createSignal(0)
   const [composerRows, setComposerRows] = createSignal(1)
@@ -685,9 +664,7 @@ export function ThreadDialog(props: {
   const hold = () => {
     const scrolled = box()
     if (!scrolled) return
-    const newest = playableTurns().at(-1)
-    const playing = playback.revealing() ? newest : undefined
-    reading.onFrame(scrolled, props.state().turns.length, playing, held !== undefined)
+    reading.onFrame(scrolled, props.state().turns.length, playingTurn(), held !== undefined)
     sync()
   }
 
@@ -725,7 +702,7 @@ export function ThreadDialog(props: {
   })
 
   const [armed, setArmed] = createSignal(false)
-  const clearing = createClearConfirm({
+  const clearing = createDialogClearConfirm({
     count: () => props.state().turns.length,
     clear: () => {
       playback.stop()
@@ -733,13 +710,6 @@ export function ThreadDialog(props: {
       reading.clear()
       props.clear()
       sync()
-    },
-    timer: {
-      now: () => Date.now(),
-      after: (ms: number, run: () => void) => {
-        const id = setTimeout(run, ms)
-        return () => clearTimeout(id)
-      },
     },
     onArmed: setArmed,
   })
@@ -800,14 +770,8 @@ export function ThreadDialog(props: {
     box.cursorOffset = direction === 1 ? box.plainText.length : 0
   }
 
-  const mode = (): InteractionMode => ({
-    waiting: props.state().active !== undefined,
-    typed: typed(),
-    listed: listed(),
-    hasTurns: props.state().turns.length > 0,
-    canRetry: props.state().paused && props.state().failure?.question !== undefined,
-    canJump: readingView().above > 0 || readingView().below > 0,
-  })
+  const mode = (): InteractionMode =>
+    dialogMode(props.state(), typed(), listed(), readingView())
 
   const listRun = (binding: Binding, _input: unknown, event?: KeyEvent) => {
     event?.preventDefault()
@@ -817,7 +781,7 @@ export function ThreadDialog(props: {
 
   const retryFailed = () => {
     if ((field?.plainText.length ?? 0) > 0) return
-    if (selecting() || !props.state().failure?.question || !retryQuestion(mode())) return
+    if (selecting() || !retryAvailable(props.state(), mode())) return
     clearing.disarm()
     setBrowse(NOT_BROWSING)
     closeList()
@@ -933,12 +897,7 @@ export function ThreadDialog(props: {
   const activeQuestion = () => props.state().active ?? ""
   const model = () => sessionModelName(context.data, props.sessionID)
   const thinkingText = () => (model() ? `${model()} is thinking...` : "thinking...")
-  const placeholder = () =>
-    props.state().active
-      ? "ask to queue the next"
-      : props.state().paused
-        ? "ask to resume the queue"
-        : "ask a side question"
+  const placeholder = () => dialogPlaceholder(props.state())
 
   return (
     <box
@@ -1053,7 +1012,7 @@ export function ThreadDialog(props: {
                     {`Asked: ${failure().question}`}
                   </text>
                 </Show>
-                <Show when={retryQuestion(mode()) && failure().question}>
+                <Show when={retryAvailable(props.state(), mode())}>
                   <Clickable
                     base={accent}
                     muted={error}
