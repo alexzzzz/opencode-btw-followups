@@ -71,10 +71,18 @@ would work and was not wanted.
 
 `Delete` drops the thread, and it is also the key a focused textarea takes as a forward
 delete. A `mode: "modal"` keymap layer resolves ahead of the focused renderable, which is
-what lets the window take the key at all. The window takes it only while no answer is active,
-the composer is empty and the quick prompt list is closed. A composer holding text keeps it,
-the command returns `false`, and the field deletes as it always would. The host's input keymap
-binds `Ctrl+D` and `Shift+Delete` to the same forward delete, and the window does not take either.
+what lets the window take the key at all. The window takes only an unmodified `Delete`, and
+only while no answer is active, the composer is empty and the quick prompt list is closed. A
+composer holding text keeps it, the command returns `false`, and the field deletes as it
+always would. The host's input keymap binds `Ctrl+D` and `Shift+Delete` to the same forward
+delete, and the terminal window does not take either. `Ctrl+Delete`, `Shift+Delete`,
+`Alt+Delete` and `Meta+Delete` all belong to the field and never arm or confirm a clear.
+`unmodifiedDeleteKey` in `src/interaction.ts`, re-exported through `src/dialog.ts`, checks
+the key and all four modifiers; the desktop composer applies it before the empty-field, list,
+active-answer and turn-count checks, and a modified press returns to the field's default
+behavior. A modified press is a field or host shortcut, so taking it as a clear would drop the
+thread instead of editing the text. `test/dialog.test.ts` holds plain `Delete` accepted, each
+modifier rejecting it and other keys rejecting it.
 
 One press would therefore sit one careless keystroke away from throwing away a conversation
 that cannot be recovered, so the drop waits for a second press within four seconds and the
@@ -337,6 +345,17 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   are enabled only while the list is open, so Enter still asks a typed question and the arrows
   still move the cursor when the list is down. Delete is held off while the list is open, so a
   menu never drops the thread behind it.
+- A key event that belongs to an active IME composition is not a list command. The shared
+  `quickListDecision` in `src/quick.ts` returns no decision while `event.isComposing` is true,
+  so the Enter that commits the composition, the Escape that cancels it and the arrows that
+  walk its candidates reach the composer and IME instead of asking a quick prompt, closing the
+  list or moving the pick. The desktop window's capture listener returns at once for a
+  composing event, before the decision runs or anything is prevented or stopped, so no key
+  path takes a composing press; the composer's own key handler also returns for a composing
+  event, so a committing Enter is never treated as a submit. Without an active composition
+  plain Enter, Escape and the arrows keep their decisions above, and modified Enter still
+  passes through. `test/quick.test.ts` holds composing Enter, Escape, ArrowUp and ArrowDown
+  yielding no decision while the same keys without composition keep theirs.
 - Typing closes the list, and `Enter` with the list up asks the pick even over a filled composer,
   leaving that text in the field. A reader who starts typing has decided that none of the prepared
   questions says what they want, so the list is something to read past while they type; a list
@@ -590,9 +609,10 @@ do not fit wait below under the footer's `↓ n below`.
 - The hold is the window's own scroll position, not the scrollbox's sticky bottom.
   `stickyStart: "bottom"` is applied again by `recalculateBarProps` on every content size change
   (`@opentui/core`, `ScrollBoxRenderable`), so the sticky bottom would push the question out
-  again on the next tick. The window turns `stickyScroll` off when the hold starts and back on
-  when the play ends, and a position that is not the bottom leaves `_hasManualScroll` set on the
-  way back, so turning it on does not snap the view down to the last row.
+  again on the next tick. The terminal window turns `stickyScroll` off when the hold starts
+  and back on when the play ends, and a position that is not the bottom leaves
+  `_hasManualScroll` set on the way back, so turning it on does not snap the view down to the
+  last row.
 - The position is the newest turn's question box measured inside the content, `scrollTop +
   screenY - viewport.screenY`, because `screenY` carries the parent offsets and the content's own
   `translateY` of `-scrollTop` (`Renderable.updateLayout`), so the difference survives the
@@ -634,6 +654,20 @@ do not fit wait below under the footer's `↓ n below`.
   before the turns disappear. Opening a window with a failed first question or a pending queue and
   no completed turns therefore keeps the saved place, and restoration waits until the transcript
   is at least as tall as it was when the place was saved, just as it does for a thread with turns.
+
+The desktop transcript has no native sticky bottom, so its frame loop asks the shared
+`followDecision` in `src/reading.ts` before scrolling to the bottom: only a reader who was
+already at the end, a transcript that actually grew since the previous frame, no held answer
+and no pending saved place justify a bottom scroll. Turning `stickyScroll` back on when a
+reveal completes is not a reason to jump, so a long answer stays at the question it was held
+at after the reveal ends and the rows below the fold stay under the footer's `↓ n below`. A
+short answer that fits still clamps the held position to the furthest scroll and reaches the
+bottom, so it keeps following. A reader parked above, a hand scroll that moved off the bottom
+during a reveal, and a saved reading place waiting to be restored all block a bottom scroll. A
+frame with nothing to follow or restore does not write an unchanged scroll position.
+`test/reading.test.ts` holds the follow decision and the desktop frame scenarios: a long answer
+held through reveal completion, a short answer following the bottom, a parked reader, a
+hand-scroll release, and a fresh hold for the next answer.
 
 ## The footer row
 
@@ -863,24 +897,27 @@ repository, the unit suite adds no timing threshold.
 
 The reveal timer and newest-answer text selection, clear-confirmation timer wiring, mode
 derivation, placeholder text, retry and clear availability, selection decision and the question
-action flows live once in `src/dialog.ts`; reading equality lives in `src/reading.ts`,
-`timeoutTimer` in `src/confirm.ts`, and the quick-list key decision in `src/quick.ts`.
+action flows live once in `src/dialog.ts`; reading equality and the follow decision live in
+`src/reading.ts`, `timeoutTimer` in `src/confirm.ts`, and the quick-list key decision in
+`src/quick.ts`.
 `createAnswerReveal` returns the playback, `answerText` and `playingTurn`, so both windows read
 the same newest-answer value; `createDialogClearConfirm` supplies the timeout-backed timer;
 `dialogMode`, `dialogPlaceholder`, `canClearThread` and `retryAvailable` own the pure derivations
 both dialogs used to copy. `canClearThread` lives in `src/interaction.ts` beside `retryQuestion`
-and is consumed by the clear binding, its hint and the desktop dialog, so the terminal and
-desktop cannot drift and there is no circular import. `selectionActive` is the shared selection
-decision: the terminal feeds it the renderer's dragging flag and selected text, while
-`src/gui/selection.ts` tracks DOM pointer drags and reads `window.getSelection()`. The question
-flows `askQuickPrompt`, `submitQuestion` and `retryFailedQuestion` own the disarm, browse reset,
-list close, scroll and ask/retry order; `quickListDecision` and `applyQuickDecision` own the
-quick-list Escape, arrow and plain-Enter decisions and the modified-Enter pass-through, and both
-dialogs consume them. The terminal and desktop dialog components keep their own rendering trees,
-field access, scroll adapters and event bindings, and consume these helpers. No new dependency is
+and `unmodifiedDeleteKey`; `src/dialog.ts` re-exports both predicates, and the clear binding,
+its hint and the desktop dialog consume them, so the terminal and desktop cannot drift and there
+is no circular import. `selectionActive` is the shared selection decision: the terminal feeds it
+the renderer's dragging flag and selected text, while `src/gui/selection.ts` tracks DOM pointer
+drags and reads `window.getSelection()`. The question flows `askQuickPrompt`, `submitQuestion`
+and `retryFailedQuestion` own the disarm, browse reset, list close, scroll and ask/retry order;
+`quickListDecision` and `applyQuickDecision` own the quick-list Escape, arrow and plain-Enter
+decisions, the modified-Enter pass-through and the composing-event opt-out, and both dialogs
+consume them. The terminal and desktop dialog components keep their own rendering trees, field
+access, scroll adapters and event bindings, and consume these helpers. No new dependency is
 introduced; the shared module uses the Solid primitives both halves already use.
-`test/dialog.test.ts` holds the helper outputs and action-flow order, `test/reading.test.ts`
-holds `sameReading` and `sameReadingView`, `test/quick.test.ts` holds the key decisions and
+`test/dialog.test.ts` holds the helper outputs, action-flow order and unmodified-`Delete`
+predicate, `test/reading.test.ts` holds `sameReading`, `sameReadingView`, the follow decision and
+desktop frame rules, `test/quick.test.ts` holds the key decisions including IME composition, and
 `test/interaction.test.ts` holds the shared clear predicate beside the existing playback,
 reading, confirmation and interaction coverage; typechecking covers both JSX projects.
 
@@ -968,10 +1005,11 @@ holds the rows:
   `anthropic-messages` protocol declares `"disabled"` in the thinking type union, and an
   endpoint that speaks that protocol accepts the same field.
 - OpenAI, Azure, xAI, Mistral and Copilot models send `reasoningEffort: "none"`, but only for
-  a model id the table knows to reason and to accept that value: `gpt-5.1`, `magistral`,
-  `mistral-large` and `grok-3`/`grok-4` today. The effort enum in those protocols carries
-  `"none"`, which is the documented value for an answer with no reasoning, and a model without
-  reasoning such as `gpt-4o` rejects the field, so it is unsupported instead.
+  a model id the table knows to reason and to accept that value: a non-Codex `gpt-5.x` id such
+  as `gpt-5.1`, `magistral`, `mistral-large` and `grok-3`/`grok-4` today. The effort enum in
+  those protocols carries `"none"`, which is the documented value for an answer with no
+  reasoning, and a model without reasoning such as `gpt-4o` rejects the field, so it is
+  unsupported instead.
 - Gemini models send `thinkingConfig: { thinkingBudget: 0, includeThoughts: false }`. A zero
   budget is the off value the protocol documents for the models that accept one, and
   `includeThoughts` false keeps thought text out of the reply. The budget arrives with Gemini 2.5,
@@ -1003,11 +1041,18 @@ Some models stay unsupported on purpose. A catalogue whose cheapest level is `hi
 `max` has no cheaper answer to send, and a model with no usable reasoning variant is not helped by
 a guess from its name. In the fallback table, a Bedrock model that is not Claude has an effort list
 of `high`, `low`, `max`, `medium` and `xhigh` with no off value, and an o-series, base `gpt-5`,
-`gpt-oss`, `codex` or DeepSeek reasoner model reasons whatever the effort says, so the table
-returns unsupported instead of an option the provider would reject. A model id the table cannot
-place inside a known family is unsupported for the same reason: an option is sent only to a model
-the table can name. A model whose catalogue entry sets `requireReasoning` is unsupported for the
-same reason, because the field is required and cannot be turned off. An option a provider rejects
+`gpt-oss`, `gpt-5.x-codex` (such as `gpt-5.1-codex` or `gpt-5.1-codex-mini`) or DeepSeek
+reasoner model reasons whatever the effort says, so the table returns unsupported instead of an
+option the provider would reject. The `effort` matcher therefore excludes any `gpt-5.` id
+carrying `codex` from its `gpt-5.x` row, while `gpt-5.1` and other non-Codex ids keep
+`reasoningEffort: "none"`. The catalogue still decides first, so a Codex model with its own off
+variant or cheaper reduced variant keeps that variant, and `requireReasoning` still makes it
+unsupported. `test/reasoning.test.ts` holds the Codex ids unsupported under the OpenAI and
+OpenAI-compatible packages, their catalogue off and reduced variants, the `requireReasoning`
+case and the supported `gpt-5.1` row. A model id the table cannot place inside a known family
+is unsupported for the same reason: an option is sent only to a model the table can name. A
+model whose catalogue entry sets `requireReasoning` is unsupported for the same reason, because
+the field is required and cannot be turned off. An option a provider rejects
 fails the whole request and costs the reader the answer, while an unsupported state costs only the
 wait, so nothing is sent that the protocol schema does not declare.
 
@@ -1165,21 +1210,30 @@ is called through `ctx.client.rpc`.
 The dialog body uses DOM elements and host `ctx.ui` components rather than terminal renderables:
 `ctx.ui.Markdown` renders answers, `ctx.ui.Loader` marks the active question, and host buttons
 draw actions and the reasoning cell. The transcript is a scrolling div adapted to the same
-`Scrollbox` interface `src/reading.ts` consumes, with `requestAnimationFrame` driving the hold
-and programmatic scrolls suppressed from the manual-scroll handler. Quick prompts open as a
-floating block over the transcript; while open, a window capture listener takes Escape, the
-arrow keys and plain Enter so the list answers before the dialog or composer does. Modified
-Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes through to the focused field and host, so
-`Shift+Enter` still adds a line and the host shortcuts keep their meaning; Escape and the arrow
-keys keep their existing list behavior. The composer is a textarea with `Enter` to send,
-`Shift+Enter` for a new line, history recall at the field ends, and the shared `Delete`
-confirmation when empty. The `btw` composer pill is the badge for work that is active, queued,
-or failed while the window is down. Whole-thread copy from the footer button and the command
-palette checks the shared selection guard: `src/gui/selection.ts` tracks pointer drags beside
-`window.getSelection()`, so an active drag or held text leaves the selection to the host.
-`movedSinceLast` is memoized once per side state and transcript in the desktop dialog as in the
-terminal one. The package's `./gui-experimental` bundle keeps every package external, because the
-app provides its own Solid, OpenCode and plugin SDK instances.
+`Scrollbox` interface `src/reading.ts` consumes. Its scroll frames are scheduled on demand
+instead of running for the widget's lifetime: a frame is requested after a side-state change or
+answer-count change, when `ResizeObserver` reports that the transcript or its content resized,
+after a scroll-to-end, and again only while an answer is revealing, a hold is active or a saved
+reading place is waiting to be restored. When none of those is true the loop stops, because an
+idle frame would read the transcript height and write the same scroll position back for nothing.
+The frame applies the shared `followDecision` from `src/reading.ts`, and `scrollBoxTo` clamps
+the target, skips the write when the rounded position already matches, and suppresses the
+manual-scroll handler for programmatic scrolls. Quick prompts open as a floating block over the
+transcript; while open, a window capture listener takes Escape, the arrow keys and plain Enter
+so the list answers before the dialog or composer does. The listener returns at once for a
+composing event before the shared quick-list decision runs or anything is prevented or stopped,
+as under "The quick prompts". Modified Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes
+through to the focused field and host, so `Shift+Enter` still adds a line and the host shortcuts
+keep their meaning; Escape and the arrow keys keep their existing list behavior. The composer
+is a textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field
+ends, and the shared unmodified-`Delete` confirmation when empty. The `btw` composer pill is the
+badge for work that is active, queued, or failed while the window is down. Whole-thread copy
+from the footer button and the command palette checks the shared selection guard:
+`src/gui/selection.ts` tracks pointer drags beside `window.getSelection()`, so an active drag or
+held text leaves the selection to the host. `movedSinceLast` is memoized once per side state and
+transcript in the desktop dialog as in the terminal one. The package's `./gui-experimental`
+bundle keeps every package external, because the app provides its own Solid, OpenCode and plugin
+SDK instances.
 
 The GUI sources live under `src/gui` and are excluded from the root `tsconfig.json`, because
 their JSX compiles for Solid's DOM runtime (`solid-js/web`) while the terminal JSX compiles for
@@ -1312,13 +1366,15 @@ answer-copy guard with HTML fallback and task-list markers, quick-list geometry 
 the height arithmetic that keeps the panel on the terminal, the store that keeps one thread per
 session, the recall walk with the 100-question cap and index rebasing after trims, the
 clear-confirmation state machine, the reasoning resolution including Claude 3.7 ids in both naming
-orders, the reasoning settings controller with its retryable initial read, the desktop model
-lookup with its located catalogue fallback, the paged whole-session spoken-message count with
-repeated-cursor handling and its per-session tracker cleanup, the desktop session event stream and
-model-refresh ordering, the shared dialog helper outputs, question action flows and selection
-decision, quick-list key decisions, shared clear predicate and reading equality, the
-whole-thread copy text, and the footer's whole-row fitting across narrow and wide panels
-including the compact notice, omitted copy label, minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
+orders and Codex fallback, the reasoning settings controller with its retryable initial read, the
+desktop model lookup with its located catalogue fallback, the paged whole-session
+spoken-message count with repeated-cursor handling and its per-session tracker cleanup, the
+desktop session event stream and model-refresh ordering, the shared dialog helper outputs,
+question action flows and selection decision, quick-list key decisions including IME composition,
+shared clear predicate, unmodified-`Delete` predicate and reading equality, the follow decision and
+desktop reading frame, the whole-thread copy text, and the footer's whole-row fitting across narrow
+and wide panels including the compact notice, omitted copy label, minimal clear warning and
+queue-hint condition. `test/index.test.ts` drives the server entrypoint
 with a fake host and holds the reduced server handoff, including a catalogue that exists only at
 the session's location, a rejected location catalogue falling back to the default one, a present
 location catalogue that lacks the model not falling back, and a rejected initial storage read
@@ -1368,7 +1424,13 @@ palette, held off while a text selection is dragged or held, clear confirmation,
 failed answer, the reasoning toggle, draft and reading-place restore, the new-answer notice, and
 the dialog closing on Escape while the quick list is open only closing the list. Deleting a
 session drops its spoken count without affecting another session's, and a long thread in a long
-session is checked by hand for terminal input and render responsiveness.
+session is checked by hand for terminal input and render responsiveness. The reading pass checks
+a long answer staying at its question after the reveal ends, a short answer still following the
+bottom, a hand scroll releasing the hold, and reopening a window with a saved reading place. The
+clear pass checks plain `Delete` arming and confirming the warning while `Ctrl`, `Shift`, `Alt`
+and `Meta` `Delete` stay with the field, and the quick-prompt pass checks a composing IME's
+Enter, Escape and arrows reaching the IME instead of the list. An idle open window is checked for
+no repeated scroll work.
 
 The failure pass covers `Delete` held off during an answer and over the quick list, the badge for
 a paused queue, retry by click and by `Enter`, the preserved error after opening and closing the
