@@ -171,6 +171,65 @@ describe("the reasoning setting controller", () => {
     expect(changes).toEqual([true])
   })
 
+  test("a generation waiting on a pending initial read retries after its rejection", async () => {
+    const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
+    let count = 0
+    const { settings, writes, changes } = setupWithRead(() => reads[count++]!.promise)
+
+    let prepared: boolean | undefined
+    let done = false
+    const ready = settings.prepare().then((value) => {
+      done = true
+      prepared = value
+    })
+    await flush()
+    expect(count).toBe(1)
+    expect(done).toBe(false)
+
+    reads[0]!.reject(new Error("rpc down"))
+    await flush()
+    expect(count).toBe(2)
+    expect(done).toBe(false)
+    expect(prepared).toBeUndefined()
+
+    reads[1]!.resolve(true)
+    await ready
+    expect(done).toBe(true)
+    expect(prepared).toBe(true)
+    expect(count).toBe(2)
+    expect(writes).toEqual([])
+    expect(changes).toEqual([true])
+  })
+
+  test("a generation waits on a pending initial read and its failing retry", async () => {
+    const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
+    let count = 0
+    const { settings, writes, changes } = setupWithRead(() => reads[count++]!.promise)
+
+    let prepared: boolean | undefined
+    let done = false
+    const ready = settings.prepare().then((value) => {
+      done = true
+      prepared = value
+    })
+    await flush()
+    expect(count).toBe(1)
+    expect(done).toBe(false)
+
+    reads[0]!.reject(new Error("rpc down"))
+    await flush()
+    expect(count).toBe(2)
+    expect(done).toBe(false)
+
+    reads[1]!.reject(new Error("still down"))
+    await ready
+    expect(done).toBe(true)
+    expect(prepared).toBe(false)
+    expect(count).toBe(2)
+    expect(writes).toEqual([])
+    expect(changes).toEqual([])
+  })
+
   test("a rejected initial read stays unknown until a later generation retries it", async () => {
     const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
     let count = 0
