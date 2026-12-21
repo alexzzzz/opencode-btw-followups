@@ -338,10 +338,11 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   scrolls the chosen prompt into view. A prompt taller than the viewport keeps its first row
   visible. The list therefore stays above the composer and footer on a short terminal. The
   desktop quick list follows the same picked-row rule through `quickRowScroll` in
-  `src/quick.ts` and `QuickListView` in `src/gui/view.tsx`: when the list overflows in a short
-  window, a changed pick moves the list's `scrollTop` by the minimum needed to show the row's
-  full height, or its top when the row is taller than the viewport; a row already in view and a
-  tall window leave the scroll position alone, and mouse hover and click behavior stay unchanged.
+  `src/quick.ts` behind the `src/gui/quick-scroll.ts` adapter that `src/gui/dialog.tsx` drives on
+  each pick: when the list overflows in a short window, a changed pick moves the list's
+  `scrollTop` by the minimum needed to show the row's full height, or its top when the row is
+  taller than the viewport; a row already in view and a tall window leave the scroll position
+  alone, and mouse hover and click behavior stay unchanged.
 - The list takes the keyboard as well as the mouse: Down moves the pick and wraps from the last
   prompt to the first, Up moves it back and wraps from the first to the last, Enter asks the picked
   prompt, and Esc closes the list and leaves the window standing. Both arrows wrap, because an
@@ -1263,7 +1264,8 @@ composing event, as under "The quick prompts". Modified Enter — `Shift`, `Ctrl
 through to the focused field and host, so `Shift+Enter` still adds a line and the host shortcuts
 keep their meaning; Escape and the arrow keys keep their existing list behavior. Opening the
 list through the marker or `Ctrl+Up` returns focus to the composer, and a changed pick keeps its
-row visible inside the overflowing list container with minimal scrolling. The composer is a
+row visible inside the overflowing list container with minimal scrolling through the
+`src/gui/quick-scroll.ts` adapter. The composer is a
 textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field ends,
 and the shared unmodified-`Delete` confirmation when empty. Its `ArrowUp` and `ArrowDown` follow
 the visual-line rule under "The questions asked before", using the rendered-row seam from

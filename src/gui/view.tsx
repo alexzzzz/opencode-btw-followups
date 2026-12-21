@@ -1,7 +1,7 @@
-import { type Accessor, createEffect, For, Show } from "solid-js"
+import { type Accessor, For, Show } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import type { DesktopField } from "../desktop-controller.ts"
-import { QUICK_PROMPTS, quickRowScroll } from "../quick.ts"
+import { QUICK_PROMPTS } from "../quick.ts"
 import { gapBelow, type Failure, type SideState } from "../state.ts"
 import { desktopField } from "./field.ts"
 
@@ -164,29 +164,16 @@ export function QuickListView(props: {
   readonly chosen: () => number
   readonly setChosen: (index: number) => void
   readonly askQuick: (prompt: string) => void
+  readonly attachList: (element: HTMLDivElement | undefined) => void
+  readonly attachRow: (index: number, element: HTMLButtonElement | undefined) => void
 }) {
-  let list: HTMLDivElement | undefined
-  const rows: Array<HTMLButtonElement | undefined> = []
-
-  createEffect(() => {
-    const index = props.chosen()
-    const container = list
-    const row = rows[index]
-    if (!container || !row) return
-    const target = quickRowScroll(
-      { scrollTop: container.scrollTop, clientHeight: container.clientHeight },
-      { top: row.offsetTop, height: row.offsetHeight },
-    )
-    if (target !== container.scrollTop) container.scrollTop = target
-  })
-
   return (
     <div
       class="btw-quick"
       role="listbox"
       aria-label="Quick prompts"
       ref={(element) => {
-        list = element
+        props.attachList(element)
       }}
     >
       <For each={QUICK_PROMPTS}>
@@ -198,7 +185,7 @@ export function QuickListView(props: {
             role="option"
             aria-selected={props.chosen() === index()}
             ref={(element) => {
-              rows[index()] = element
+              props.attachRow(index(), element)
             }}
             onMouseEnter={() => props.setChosen(index())}
             onClick={() => {

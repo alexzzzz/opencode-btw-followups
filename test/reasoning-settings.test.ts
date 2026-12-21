@@ -355,6 +355,59 @@ describe("the reasoning setting controller", () => {
     expect(count).toBe(2)
   })
 
+  test("a queued toggle waits for a generation's retry read to settle before writing", async () => {
+    const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
+    let count = 0
+    const { settings, writes, changes } = setupWithRead(() => reads[count++]!.promise)
+
+    const toggled = settings.toggle()
+    const ready = settings.prepare()
+    await flush()
+    expect(count).toBe(1)
+    expect(writes).toEqual([])
+
+    reads[0]!.reject(new Error("rpc down"))
+    await flush()
+    expect(count).toBe(2)
+    expect(writes).toEqual([])
+
+    reads[1]!.resolve(true)
+    await flush()
+    expect(writes.map((entry) => entry.enabled)).toEqual([true])
+    expect(changes).toEqual([true])
+
+    writes[0]!.call.resolve(true)
+    await toggled
+    expect(await ready).toBe(true)
+  })
+
+  test("a toggle queued before a generation starts waiting waits for its retry read", async () => {
+    const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
+    let count = 0
+    const { settings, writes } = setupWithRead(() => reads[count++]!.promise)
+
+    const toggled = settings.toggle()
+    await flush()
+    expect(count).toBe(1)
+    expect(writes).toEqual([])
+
+    const ready = settings.prepare()
+    await flush()
+    reads[0]!.reject(new Error("rpc down"))
+    await flush()
+    expect(count).toBe(2)
+    expect(writes).toEqual([])
+
+    reads[1]!.reject(new Error("still down"))
+    await flush()
+    expect(writes.map((entry) => entry.enabled)).toEqual([true])
+
+    writes[0]!.call.resolve(true)
+    await toggled
+    expect(await ready).toBe(true)
+    expect(count).toBe(2)
+  })
+
   test("a rejected explicit write while the setting is unknown rolls back", async () => {
     const reads = [deferred<boolean | undefined>(), deferred<boolean | undefined>()]
     let count = 0
