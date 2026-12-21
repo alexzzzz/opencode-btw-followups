@@ -130,6 +130,7 @@ export const submitQuestion = (
   flow: QuestionFlow & { readonly resetBrowse: () => void },
   question: string,
 ): void => {
+  if (question.trim().length === 0) return
   flow.disarm()
   flow.resetBrowse()
   flow.closeList()
