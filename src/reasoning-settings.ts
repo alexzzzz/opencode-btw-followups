@@ -18,6 +18,7 @@ export const createReasoningSettings = (
   let chosen = false
   let latest = 0
   let loading: Promise<void> | undefined
+  let retryOnFailure = false
   let writes: Promise<void> = Promise.resolve()
 
   const setValue = (next: boolean) => {
@@ -28,7 +29,8 @@ export const createReasoningSettings = (
 
   const load = (): Promise<void> => {
     if (loading) return loading
-    loading = Promise.resolve()
+    let episode: Promise<void>
+    const started = Promise.resolve()
       .then(() => adapters.read())
       .then(
         (stored) => {
@@ -38,10 +40,18 @@ export const createReasoningSettings = (
         },
         () => {},
       )
-      .finally(() => {
+      .then(() => {
+        const retry = !known && retryOnFailure
+        retryOnFailure = false
+        if (!retry) return
         loading = undefined
+        return load()
       })
-    return loading
+    episode = started.finally(() => {
+      if (loading === episode) loading = undefined
+    })
+    loading = episode
+    return episode
   }
 
   const initialRead = load()
@@ -52,7 +62,7 @@ export const createReasoningSettings = (
 
   const enqueue = (enabled: boolean, seq: number): Promise<void> => {
     const run = async () => {
-      if (loading) await loading
+      while (loading) await loading
       confirmed = await adapters.write(enabled).then(
         (answer) => {
           known = true
@@ -77,7 +87,19 @@ export const createReasoningSettings = (
       return enqueue(enabled, seq)
     },
     async prepare() {
-      if (!known) await load()
+      if (!known) {
+        if (loading) {
+          retryOnFailure = true
+          await loading
+          if (!known && retryOnFailure) {
+            retryOnFailure = false
+            await load()
+          }
+        } else {
+          await load()
+        }
+      }
+      while (loading) await loading
       let tail = writes
       await tail
       while (tail !== writes) {

@@ -67,7 +67,9 @@ shows.
   lifetime and the desktop adapters for the shared thread. `src/gui/dialog.tsx` is the desktop
   window: thin JSX composition over `src/desktop-controller.ts` and `src/gui/view.tsx`.
   `src/gui/view.tsx` holds the render-only turn, transcript, header, quick-list, composer and
-  footer views, `src/gui/selection.ts` is the desktop DOM selection guard and
+  footer views, `src/gui/field.ts` adapts the DOM textarea and measures its rendered visual rows
+  for the composer arrow rule, `src/gui/quick-scroll.ts` adapts the DOM quick list and keeps the
+  picked row visible, `src/gui/selection.ts` is the desktop DOM selection guard and
   `src/gui/styles.ts` is its stylesheet.
 - `src/gui-model.ts` reads the session model and spoken-message count through the desktop
   client, `src/gui-session.ts` runs its deleted-session event stream and serial model refresh,
@@ -214,10 +216,12 @@ copies drift.
   cleared, because a clear drops what the thread resends and not what the reader typed. Up and
   Down move the cursor through the composer first, and only a press that has nowhere to go
   walks the list: Up at the very start of the text, Down at its very end. A press on the first
-  line that is not at its start goes to the start, and one on the last line that is not at its
-  end goes to the end, so the key means the same thing on every line. The walk saves what was
-  typed and puts it back when it leaves the newest question. A press with nothing left to recall
-  leaves the cursor where it is, because `Down` is cursor movement and the quick list has its own
+  visual row that is not at its start goes to the start, and one on the last visual row that is
+  not at its end goes to the end, so the key means the same thing on every line, wrapped rows
+  included; the desktop composer measures the rendered rows and leaves interior row movement to
+  the textarea. The walk saves what was typed and puts it back when it leaves the newest
+  question. A press with nothing left to recall leaves the cursor where it is, because `Down` is
+  cursor movement and the quick list has its own
   keys, `Ctrl+Up` and the marker in the header, and a draft in the field stays where it is.
   `src/state.ts` holds the list beside the thread, `src/history.ts` owns the walk, and
   `test/history.test.ts` holds it in place.
@@ -272,7 +276,10 @@ copies drift.
   bindings sit in the modal layer beside the scroll keys and are enabled only while the list is
   open, so Enter still asks a typed question and the arrows still move the cursor otherwise.
   `nextChoice` in `src/quick.ts` moves the pick, and `quickChoiceScroll` keeps that pick inside
-  the viewport. `test/quick.test.ts` holds both in place.
+  the viewport. In the desktop window `quickRowScroll` keeps the picked row inside the floating
+  list's own scroll container with minimal scrolling, and opening the list returns focus to the
+  composer unless disposing so the marker click's first typed character is kept.
+  `test/quick.test.ts` holds them in place.
   Delete is held off while the list is open, so a menu never drops the thread behind it.
 - Close the list on the first keystroke in the composer, because a reader who starts typing has
   decided that none of the prepared questions says what they want, and the list is then something

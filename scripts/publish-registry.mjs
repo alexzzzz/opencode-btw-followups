@@ -3,9 +3,9 @@
 //
 //   node scripts/publish-registry.mjs [patch|minor|major]
 //
-// The command snapshots package.json and package-lock.json, bumps the version when it
-// already exists in the registry (default: patch), runs the repo check, packs the package,
-// updates the packument and uploads the tarball and metadata over SSH/SCP.
+// The command snapshots package.json, bumps the version when it already exists in the
+// registry (default: patch), runs the repo check, packs the package, updates the packument
+// and uploads the tarball and metadata over SSH/SCP.
 
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -96,7 +96,6 @@ function upload(source, remoteDest) {
 }
 
 const packageJsonPath = join(process.cwd(), "package.json")
-const lockPath = join(process.cwd(), "package-lock.json")
 if (!existsSync(packageJsonPath)) fail(`no package.json in ${process.cwd()}`)
 const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"))
 if (!pkg.name || !pkg.version) fail("package.json needs name and version")
@@ -106,15 +105,12 @@ const scope = `@${m[1]}`
 const shortName = m[2]
 
 const packageSnapshot = readFileSync(packageJsonPath)
-const lockSnapshot = existsSync(lockPath) ? readFileSync(lockPath) : null
 const tempDir = mkdtempSync(join(tmpdir(), `${shortName}-pack-`))
 let uploadedMetadata = false
 let metadataTempRemote = null
 
 function restore() {
   writeFileSync(packageJsonPath, packageSnapshot)
-  if (lockSnapshot) writeFileSync(lockPath, lockSnapshot)
-  else if (existsSync(lockPath)) rmSync(lockPath, { force: true })
 }
 
 try {
@@ -126,12 +122,6 @@ try {
     version = nextVersion(currentVersion, bump)
     pkg.version = version
     writeFileSync(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`)
-    if (existsSync(lockPath)) {
-      const lock = JSON.parse(readFileSync(lockPath, "utf8"))
-      lock.version = version
-      if (lock.packages?.[""]) lock.packages[""].version = version
-      writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
-    }
     console.log(`${pkg.name}: ${currentVersion} is already published, bumped to ${version}`)
   }
 
