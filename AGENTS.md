@@ -18,8 +18,12 @@ and checks deployment against the real host binaries.
 
 Publish to the private registry `https://npm.bunny-kingsnake.ts.net/` with
 `bun run publish:registry`. `scripts/publish-registry.mjs` bumps the patch version when the
-current one is already published, runs `npm run check`, packs the tarball and uploads it over
-SSH.
+current one is already published, runs `npm run check`, packs the tarball and uploads the
+tarball and packument metadata over SSH. When a step fails before the packument metadata is
+committed, it restores the manifest and removes the remote metadata temp file and the tarball
+temp and final files this run created, ignoring cleanup errors. The script exports its pure
+cleanup planner for `test/publish-registry.test.ts` and runs `main()` only when it is the entry
+point.
 
 The running TUI loads this plugin from `<config>/plugins/btw-followups` rather than from the
 tree, so `bun run deploy` copies the sources there and builds the desktop GUI bundle from the
@@ -299,8 +303,10 @@ copies drift.
 - Keep a failed question in the transcript with a `retry question` label, and let `Enter` retry
   it while the composer is empty. Both actions resume the preserved queue and leave the main
   conversation untouched. An empty or whitespace-only submit is a no-op: `submitQuestion` returns
-  before disarming the warning, resetting the recall walk, closing the prompt list, scrolling to
-  the end or asking, while retry stays ahead of submit in both windows.
+  before clearing the field, disarming the warning, resetting the recall walk, closing the prompt
+  list, scrolling to the end or asking, while retry stays ahead of submit in both windows. The
+  shared flow clears the field and typed state only for a non-empty submit, so neither renderer
+  clears the composer before the guard.
 - Draw no frame of your own. The host draws the panel's frame, and a second box inside it reads
   as a box inside a box; separate a floating part with the raised background and a blank row
   instead. The left rails are lines rather than frames, and they stay.

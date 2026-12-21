@@ -1,18 +1,28 @@
 import { describe, expect, test } from "bun:test"
 import { planFailedPublishCleanup, removeFailedPublishFiles } from "../scripts/publish-registry.mjs"
 
+const metadataTempRemote = "/srv/npm-registry/.metadata-btw-1760000000000-1234.tmp"
 const tarballTempRemote = "/srv/npm-registry/.tarball-btw-1760000000000-1234.tmp"
 const tarballFinalRemote = "/srv/npm-registry/tarballs/@alexzzzz/btw/btw-2.2.4.tgz"
 
+const tarballPaths = {
+  metadataTemp: null,
+  tarballTemp: tarballTempRemote,
+  tarballFinal: tarballFinalRemote,
+}
+
+const allPaths = {
+  metadataTemp: metadataTempRemote,
+  tarballTemp: tarballTempRemote,
+  tarballFinal: tarballFinalRemote,
+}
+
 describe("planFailedPublishCleanup", () => {
-  test("a failure after uploading the tarball before moving it removes only the remote temporary tarball", () => {
+  test("a failure during the tarball upload attempt removes the remote temporary tarball", () => {
     expect(
       planFailedPublishCleanup({
-        metadataCommitted: false,
-        tarballUploaded: true,
-        tarballMoved: false,
-        tarballTempRemote,
-        tarballFinalRemote,
+        progress: "tarball-upload-attempted",
+        paths: tarballPaths,
       }),
     ).toEqual([tarballTempRemote])
   })
@@ -20,23 +30,26 @@ describe("planFailedPublishCleanup", () => {
   test("a failure after moving the tarball before committing metadata removes the temporary and final tarball", () => {
     expect(
       planFailedPublishCleanup({
-        metadataCommitted: false,
-        tarballUploaded: true,
-        tarballMoved: true,
-        tarballTempRemote,
-        tarballFinalRemote,
+        progress: "tarball-moved",
+        paths: tarballPaths,
       }),
     ).toEqual([tarballTempRemote, tarballFinalRemote])
+  })
+
+  test("a failure during the metadata step removes the temporary metadata and created tarballs", () => {
+    expect(
+      planFailedPublishCleanup({
+        progress: "tarball-moved",
+        paths: allPaths,
+      }),
+    ).toEqual([metadataTempRemote, tarballTempRemote, tarballFinalRemote])
   })
 
   test("a failure before any tarball upload removes no remote tarball", () => {
     expect(
       planFailedPublishCleanup({
-        metadataCommitted: false,
-        tarballUploaded: false,
-        tarballMoved: false,
-        tarballTempRemote,
-        tarballFinalRemote,
+        progress: "before-upload",
+        paths: tarballPaths,
       }),
     ).toEqual([])
   })
@@ -44,11 +57,8 @@ describe("planFailedPublishCleanup", () => {
   test("a failure after the packument metadata is committed removes nothing", () => {
     expect(
       planFailedPublishCleanup({
-        metadataCommitted: true,
-        tarballUploaded: true,
-        tarballMoved: true,
-        tarballTempRemote,
-        tarballFinalRemote,
+        progress: "metadata-committed",
+        paths: allPaths,
       }),
     ).toEqual([])
   })

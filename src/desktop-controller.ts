@@ -327,10 +327,7 @@ export const createDesktopDialogController = (
   const submit = () => {
     const field = core.field()
     if (!field) return
-    const question = field.text()
-    field.setText("")
-    core.setTyped(false)
-    core.submit(question)
+    core.submit(field.text())
   }
 
   const onFieldKeyDown = (event: DesktopKeyEvent) => {

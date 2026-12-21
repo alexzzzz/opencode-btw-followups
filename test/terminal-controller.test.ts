@@ -449,6 +449,21 @@ describe("terminal dialog controller key intents and modal layer", () => {
   })
 })
 
+describe("terminal dialog controller submit", () => {
+  test("submitting through the shared controller clears only a real question", () => {
+    const s = setup()
+    s.field.composer.setText("  \t ")
+    s.controller.submit(s.field.text())
+    expect(s.field.text()).toBe("  \t ")
+    expect(s.calls).toEqual([])
+
+    s.field.composer.setText("what changed?")
+    s.controller.submit(s.field.text())
+    expect(s.field.text()).toBe("")
+    expect(s.calls).toEqual(["ask:what changed?"])
+  })
+})
+
 describe("terminal dialog controller frame and labels", () => {
   test("frame typing reads the field text and height without a signal", () => {
     const s = setup()

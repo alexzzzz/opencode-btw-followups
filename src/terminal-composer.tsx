@@ -16,9 +16,7 @@ export function Composer(props: {
 
   const submit = () => {
     if (!field) return
-    const question = field.plainText
-    field.setText("")
-    props.onSubmit(question)
+    props.onSubmit(field.plainText)
   }
 
   return (
