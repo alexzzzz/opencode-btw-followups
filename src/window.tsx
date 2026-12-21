@@ -1,5 +1,4 @@
 import {
-  type Accessor,
   createEffect,
   createMemo,
   createSignal,
@@ -9,63 +8,26 @@ import {
   Show,
 } from "solid-js"
 import {
-  BorderChars,
-  createTextAttributes,
   type BoxRenderable,
   type ColorInput,
-  type MarkdownBlock,
-  MarkdownRenderable,
-  type MouseEvent,
-  type RenderNodeContext,
-  type ScrollBoxRenderable,
   type SyntaxStyle,
-  type TextareaRenderable,
 } from "@opentui/core"
-import type { Plugin } from "@opencode/plugin/tui"
 import { usePlugin } from "@opencode/plugin/tui"
-import { FOOTER_GAP, FOOTER_PAD, type FooterRow } from "./footer.ts"
-import { COMPOSER_ROWS, windowFits } from "./layout.ts"
-import { RAIL } from "./rail.ts"
-import {
-  CLOSE_LABEL,
-  HEADER_GAP,
-  HEADER_PAD,
-  HEADER_TITLE,
-  type HeaderRow,
-} from "./header.ts"
-import { type ReasoningState } from "./reasoning.ts"
-import { sessionModelName } from "./session-model.ts"
-import {
-  answerToken,
-  emptyPointer,
-  pointerAt,
-  samePointer,
-  type AnswerPointer,
-  type AnswerToken,
-  type PointerSurface,
-} from "./pointer.ts"
-import {
-  QUICK_PROMPTS,
-  quickChoiceScroll,
-  type QuickCardGeometry,
-} from "./quick.ts"
 import { selectionActive } from "./dialog.ts"
-import { gapBelow, type Failure, type Reading, type SideState } from "./state.ts"
+import { windowFits } from "./layout.ts"
+import type { ReasoningState } from "./reasoning.ts"
+import { sessionModelName } from "./session-model.ts"
+import { gapBelow, type Reading, type SideState } from "./state.ts"
 import { createTerminalDialogController } from "./terminal-controller.ts"
-
-type Theme = Plugin.Context["theme"]
-
-const BOLD = createTextAttributes({ bold: true })
+import { Composer } from "./terminal-composer.tsx"
+import { Footer } from "./terminal-footer.tsx"
+import { WindowHeader } from "./terminal-header.tsx"
+import { QuickList } from "./terminal-quick-list.tsx"
+import { ActiveTurn, FailureNotice, Turn } from "./terminal-turn.tsx"
 
 const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
 
 const FRAME_MS = 90
-
-const DASH = "┈"
-
-const MOVED_LABEL = " the session behind btw carried on "
-
-const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
 
 function useSpinnerFrame(running: () => boolean = () => true) {
   const [frame, setFrame] = createSignal(0)
@@ -78,28 +40,6 @@ function useSpinnerFrame(running: () => boolean = () => true) {
   })
 
   return frame
-}
-
-function Clickable(props: {
-  readonly base: ColorInput
-  readonly muted: ColorInput
-  readonly label: string
-  readonly onClick: () => void
-  readonly wrap: boolean
-}) {
-  const [hovered, setHovered] = createSignal(false)
-
-  return (
-    <text
-      fg={hovered() ? props.base : props.muted}
-      wrapMode={props.wrap ? "word" : "none"}
-      onMouseOver={() => setHovered(true)}
-      onMouseOut={() => setHovered(false)}
-      onMouseUp={props.onClick}
-    >
-      {props.label}
-    </text>
-  )
 }
 
 export function Badge(props: {
@@ -125,383 +65,6 @@ export function Badge(props: {
   )
 }
 
-export function Turn(props: {
-  readonly question: string
-  readonly answer?: () => string
-  readonly waiting?: boolean
-  readonly carriedOn?: () => boolean
-  readonly anchor?: (element: BoxRenderable) => void
-  readonly copy: (text: string) => void
-  readonly selecting: () => boolean
-  readonly copyable?: () => boolean
-  readonly theme: Theme
-  readonly syntax: SyntaxStyle
-}) {
-  const accent = () => props.theme.hue.interactive[200]
-  const muted = () => props.theme.text.muted
-
-  let blocks: MarkdownRenderable | undefined
-  let answer: BoxRenderable | undefined
-  const states = new Map<number, { token: AnswerToken; renderable: unknown }>()
-  const [pointer, setPointer] = createSignal<AnswerPointer>(emptyPointer, { equals: samePointer })
-
-  const surface = (): PointerSurface => ({ answer, markdown: blocks })
-  const canCopy = () => props.copyable?.() ?? true
-
-  const track = (event: MouseEvent) =>
-    setPointer(pointerAt(event, surface(), props.selecting, canCopy))
-
-  const rail = () => pointer().rail
-
-  const click = (renderable: NonNullable<ReturnType<RenderNodeContext["defaultRender"]>>) => {
-    renderable.onMouseUp = (event: MouseEvent) => {
-      const result = pointerAt(event, surface(), props.selecting, canCopy)
-      if (result.copy !== "") props.copy(result.copy)
-    }
-    return renderable
-  }
-
-  const clickableToken = (_token: unknown, context: RenderNodeContext) => {
-    const renderable = context.defaultRender()
-    return renderable ? click(renderable) : renderable
-  }
-
-  const clickableBlock = (block: MarkdownBlock, context: RenderNodeContext) => {
-    const renderable = context.defaultRender()
-    if (!renderable) return renderable
-    states.set(block.index, { token: answerToken(block), renderable })
-    return click(renderable)
-  }
-
-  const currentStates = () => {
-    const current = new Set(blocks?.blocks.map((_block, index) => index))
-    return [...states]
-      .filter(([index]) => current.has(index))
-      .sort(([left], [right]) => left - right)
-      .map(([, state]) => state)
-  }
-
-  return (
-    <box flexDirection="column" gap={1} flexShrink={0}>
-      <box
-        ref={(element) => {
-          props.anchor?.(element)
-        }}
-        border={["left"]}
-        borderColor={props.waiting ? muted() : accent()}
-        customBorderChars={{ ...BorderChars.single, vertical: RAIL }}
-        paddingLeft={1}
-        paddingRight={2}
-        flexShrink={0}
-      >
-        <text fg={props.waiting ? muted() : accent()} wrapMode="word" flexGrow={1}>
-          {props.question}
-        </text>
-      </box>
-      <Show when={props.answer}>
-        <box flexDirection="column" gap={1} flexShrink={0}>
-          <box
-            ref={(element) => {
-              answer = element
-            }}
-            flexDirection="row"
-            flexShrink={0}
-            paddingRight={2}
-            onMouseMove={track}
-            onMouseOut={track}
-            onMouseScroll={() => setPointer(emptyPointer)}
-          >
-            <box width={1} flexShrink={0}>
-              <text fg={muted()} wrapMode="none">{rail()}</text>
-            </box>
-            <box flexShrink={1} flexGrow={1} paddingLeft={1}>
-              <markdown
-                syntaxStyle={props.syntax}
-                fg={props.theme.markdown.text}
-                {...(MODERN_MARKDOWN
-                  ? { renderBlock: clickableBlock }
-                  : { renderNode: clickableToken, internalBlockMode: "top-level" }) as any}
-                content={props.answer!()}
-                conceal
-                streaming
-                tableOptions={{ style: "grid", cellPaddingX: 1 }}
-                ref={(element) => {
-                  blocks = element
-                  if (MODERN_MARKDOWN) {
-                    Object.defineProperty(element, "_blockStates", {
-                      configurable: true,
-                      get: currentStates,
-                    })
-                  }
-                }}
-              />
-            </box>
-          </box>
-          <Show when={props.carriedOn?.()}>
-            <box
-              border={["top"]}
-              borderColor={muted()}
-              customBorderChars={{ ...BorderChars.single, horizontal: DASH, topLeft: DASH, topRight: DASH }}
-              title={MOVED_LABEL}
-              height={1}
-              flexShrink={0}
-            />
-          </Show>
-        </box>
-      </Show>
-    </box>
-  )
-}
-
-function WindowHeader(props: {
-  readonly theme: Theme
-  readonly row: () => HeaderRow
-  readonly onToggle: () => void
-  readonly onReasoning: () => void
-  readonly onClose: () => void
-}) {
-  const muted = () => props.theme.text.muted
-  const row = () => props.row()
-
-  return (
-    <box
-      flexDirection="row"
-      gap={HEADER_GAP}
-      paddingLeft={HEADER_PAD}
-      paddingRight={HEADER_PAD}
-      flexShrink={0}
-    >
-      <text fg={props.theme.text.base} attributes={BOLD} wrapMode="none">{HEADER_TITLE}</text>
-      <For each={row().cells}>
-        {(cell) => {
-          if (cell === "spacer") return <text fg={muted()} flexGrow={1} />
-          if (cell === "count") return <text fg={muted()} wrapMode="none">{row().count}</text>
-          if (cell === "above") return <text fg={muted()} wrapMode="none">{row().above}</text>
-          if (cell === "reasoning")
-            return (
-              <Clickable
-                base={props.theme.text.base}
-                muted={muted()}
-                label={row().reasoning}
-                onClick={props.onReasoning}
-                wrap={false}
-              />
-            )
-          if (cell === "close")
-            return (
-              <text fg={muted()} onMouseUp={props.onClose} wrapMode="none">{CLOSE_LABEL}</text>
-            )
-          return (
-            <Clickable
-              base={props.theme.text.base}
-              muted={muted()}
-              label={row().marker}
-              onClick={props.onToggle}
-              wrap={false}
-            />
-          )
-        }}
-      </For>
-    </box>
-  )
-}
-
-function QuickRows(props: {
-  readonly theme: Theme
-  readonly chosen: number
-  readonly onChoose: (index: number) => void
-  readonly onAsk: (prompt: string) => void
-}) {
-  const accent = () => props.theme.hue.interactive[200]
-  const faint = () => props.theme.text.faint
-  const base = () => props.theme.text.base
-  const muted = () => props.theme.text.muted
-
-  return (
-    <For each={QUICK_PROMPTS}>
-      {(prompt, index) => {
-        const picked = () => props.chosen === index()
-        return (
-          <box
-            flexDirection="row"
-            gap={1}
-            flexShrink={0}
-            onMouseOver={() => props.onChoose(index())}
-            onMouseUp={() => props.onAsk(prompt)}
-          >
-            <text fg={picked() ? accent() : faint()} wrapMode="none">{`${index() + 1}.`}</text>
-            <text fg={picked() ? base() : muted()} wrapMode="word">{prompt}</text>
-          </box>
-        )
-      }}
-    </For>
-  )
-}
-
-function QuickList(props: {
-  readonly theme: Theme
-  readonly geometry: QuickCardGeometry
-  readonly chosen: number
-  readonly onChoose: (index: number) => void
-  readonly onAsk: (prompt: string) => void
-}) {
-  let list: ScrollBoxRenderable | undefined
-
-  createEffect(() => {
-    props.chosen
-    props.geometry
-    queueMicrotask(() => {
-      if (!list || list.isDestroyed) return
-      list.scrollTo(quickChoiceScroll(props.geometry, props.chosen, list.scrollTop))
-    })
-  })
-
-  return (
-    <box position="absolute" left={0} top={1} width="100%" zIndex={1} alignItems="center">
-      <scrollbox
-        ref={(element) => {
-          list = element
-        }}
-        width={props.geometry.width}
-        height={props.geometry.viewport}
-        maxHeight={props.geometry.viewport}
-        scrollbarOptions={{ visible: false }}
-        contentOptions={{ minHeight: 0 }}
-        backgroundColor={props.theme.surface("dialog").background.raised.high}
-      >
-        <box
-          flexDirection="column"
-          paddingLeft={2}
-          paddingRight={2}
-          paddingTop={props.geometry.dress === "padded" ? 1 : 0}
-          paddingBottom={props.geometry.dress === "padded" ? 1 : 0}
-        >
-          <QuickRows
-            theme={props.theme}
-            chosen={props.chosen}
-            onChoose={props.onChoose}
-            onAsk={props.onAsk}
-          />
-        </box>
-      </scrollbox>
-    </box>
-  )
-}
-
-function Composer(props: {
-  readonly theme: Theme
-  readonly placeholder: () => string
-  readonly onReady: (field: TextareaRenderable) => void
-  readonly onTyped: () => void
-  readonly onSubmit: (question: string) => void
-}) {
-  let field: TextareaRenderable | undefined
-
-  const submit = () => {
-    if (!field) return
-    const question = field.plainText
-    field.setText("")
-    props.onSubmit(question)
-  }
-
-  return (
-    <box
-      border={["left"]}
-      borderColor={props.theme.hue.interactive[200]}
-      customBorderChars={{ ...BorderChars.single, vertical: RAIL }}
-      marginLeft={2}
-      paddingLeft={1}
-      paddingRight={2}
-      flexShrink={0}
-    >
-      <textarea
-        ref={(element) => {
-          field = element
-          props.onReady(element)
-        }}
-        focused
-        width="100%"
-        minHeight={1}
-        maxHeight={COMPOSER_ROWS}
-        wrapMode="word"
-        placeholder={props.placeholder()}
-        placeholderColor={props.theme.text.muted}
-        textColor={props.theme.text.base}
-        focusedTextColor={props.theme.text.base}
-        onContentChange={props.onTyped}
-        onSubmit={submit}
-      />
-    </box>
-  )
-}
-
-function Footer(props: {
-  readonly theme: Theme
-  readonly armed: boolean
-  readonly confirm: () => string
-  readonly row: () => FooterRow
-  readonly onCopy: () => void
-  readonly highlight: () => boolean
-  readonly onRight: () => void
-}) {
-  const muted = () => props.theme.text.muted
-  const error = () => props.theme.text.feedback.error.base
-  const row = createMemo(() => props.row())
-
-  return (
-    <box
-      flexDirection="row"
-      gap={FOOTER_GAP}
-      paddingLeft={FOOTER_PAD}
-      paddingRight={FOOTER_PAD}
-      flexShrink={0}
-    >
-      <Show
-        when={props.armed}
-        fallback={
-          <>
-            <Show when={row().copy}>
-              <text fg={muted()} onMouseUp={props.onCopy} wrapMode="none">
-                {row().copy}
-              </text>
-            </Show>
-            <Show when={row().hints.length > 0}>
-              <box flexDirection="row" flexShrink={1} overflow="hidden">
-                <For each={row().hints}>
-                  {(hint) => (
-                    <>
-                      <text fg={props.theme.text.base} wrapMode="none">
-                        {hint[0]}
-                      </text>
-                      <text fg={muted()} wrapMode="none">
-                        {hint[1]}
-                      </text>
-                    </>
-                  )}
-                </For>
-              </box>
-            </Show>
-            <text fg={muted()} flexGrow={1} />
-            <Show when={row().right}>
-              <text
-                fg={props.highlight() ? props.theme.hue.interactive[200] : muted()}
-                wrapMode="none"
-                onMouseUp={props.onRight}
-              >
-                {row().right}
-              </text>
-            </Show>
-          </>
-        }
-      >
-        <text fg={error()} wrapMode="none">
-          {props.confirm()}
-        </text>
-      </Show>
-    </box>
-  )
-}
-
 export function ThreadDialog(props: {
   readonly sessionID: string
   readonly state: () => SideState
@@ -520,8 +83,6 @@ export function ThreadDialog(props: {
 }) {
   const context = usePlugin()
   const theme = context.theme
-  const accent = theme.hue.interactive[200]
-  const error = theme.text.feedback.error.base
 
   const selecting = () => {
     const selection = context.renderer.getSelection()
@@ -646,23 +207,15 @@ export function ThreadDialog(props: {
           </For>
 
           <Show when={controller.activeQuestion()}>
-            <box flexDirection="column" gap={1} flexShrink={0}>
-              <Turn
-                question={controller.activeQuestion()}
-                copy={props.copyBlock}
-                selecting={selecting}
-                theme={theme}
-                syntax={props.syntax}
-              />
-              <box flexDirection="row" gap={1} paddingLeft={2} flexShrink={0}>
-                <text fg={accent} wrapMode="none">
-                  {FRAMES[frame()]}
-                </text>
-                <text fg={theme.text.muted} wrapMode="none">
-                  {controller.thinkingText()}
-                </text>
-              </box>
-            </box>
+            <ActiveTurn
+              question={controller.activeQuestion}
+              spinner={() => FRAMES[frame()]}
+              thinking={controller.thinkingText}
+              copy={props.copyBlock}
+              selecting={selecting}
+              theme={theme}
+              syntax={props.syntax}
+            />
           </Show>
 
           <For each={props.state().pending}>
@@ -678,36 +231,14 @@ export function ThreadDialog(props: {
             )}
           </For>
 
-          <Show when={props.state().failure}>
-            {(failure: Accessor<Failure>) => (
-              <box flexDirection="column" gap={1} flexShrink={0}>
-                <Show when={failure().title}>
-                  <text fg={error} attributes={BOLD} wrapMode="word">
-                    {failure().title}
-                  </text>
-                </Show>
-                <text fg={error} wrapMode="word">
-                  {failure().message}
-                </text>
-                <Show when={failure().question}>
-                  <text fg={theme.text.muted} wrapMode="word">
-                    {`Asked: ${failure().question}`}
-                  </text>
-                </Show>
-                <Show when={controller.retryAvailable()}>
-                  <Clickable
-                    base={accent}
-                    muted={error}
-                    label="retry question"
-                    onClick={() => {
-                      controller.retryFailed()
-                    }}
-                    wrap={false}
-                  />
-                </Show>
-              </box>
-            )}
-          </Show>
+          <FailureNotice
+            failure={() => props.state().failure}
+            retryAvailable={controller.retryAvailable}
+            onRetry={() => {
+              controller.retryFailed()
+            }}
+            theme={theme}
+          />
         </box>
       </scrollbox>
 

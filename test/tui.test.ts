@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const markup = () => {
-  const source = readFileSync(new URL("../src/window.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../src/terminal-turn.tsx", import.meta.url), "utf8")
   const start = source.indexOf("<markdown")
   if (start < 0) return ""
   const end = source.indexOf("/>", start)
