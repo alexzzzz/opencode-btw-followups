@@ -439,7 +439,13 @@ export function ThreadDialog(props: ThreadDialogProps) {
         setChosen((index) => nextChoice(index, 1, QUICK_PROMPTS.length))
         return
       }
-      if (event.key === "Enter") {
+      if (
+        event.key === "Enter" &&
+        !event.shiftKey &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
         event.preventDefault()
         event.stopImmediatePropagation()
         const question = QUICK_PROMPTS[chosen()]
