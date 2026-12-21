@@ -14,7 +14,12 @@ a terminal.
 
 Run `bun run release:smoke` before a release. It starts with `bun run check`, then packs a clean
 source archive, installs it against the minimum and current host sets, imports every entrypoint,
-and checks deployment against the real host binaries. `npm publish` runs the same gate.
+and checks deployment against the real host binaries.
+
+Publish to the private registry `https://npm.bunny-kingsnake.ts.net/` with
+`bun run publish:registry`. `scripts/publish-registry.mjs` bumps the patch version when the
+current one is already published, runs `npm run check`, packs the tarball and uploads it over
+SSH.
 
 The running TUI loads this plugin from `<config>/plugins/btw-followups` rather than from the
 tree, so `bun run deploy` copies the sources there and builds the desktop GUI bundle from the
@@ -58,6 +63,8 @@ shows.
   Deployment and the documented examples use that answer.
 - `scripts/release-smoke.mjs` holds the tested host sets and the clean pack, install, import, and
   deployment check.
+- `scripts/publish-registry.mjs` publishes the packed tarball to the private registry
+  `https://npm.bunny-kingsnake.ts.net/` over SSH.
 - `docs/design.md` holds the measurement behind every rule below, plus the install
   evidence and the packaging rules. Read it before you change the dialog, the prompt, the
   install notes or the build.
