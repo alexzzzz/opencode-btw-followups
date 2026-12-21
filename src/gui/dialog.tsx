@@ -399,6 +399,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   createEffect(() => {
     if (!listed()) return
     const handler = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       const decision = quickListDecision(event, chosen(), QUICK_PROMPTS)
       if (decision === undefined) return
       event.preventDefault()
