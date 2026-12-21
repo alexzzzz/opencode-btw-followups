@@ -15,7 +15,7 @@ import {
 import type { ReadingView } from "./reading.ts"
 import type { SideState } from "./state.ts"
 
-export { canClearThread } from "./interaction.ts"
+export { canClearThread, unmodifiedDeleteKey } from "./interaction.ts"
 
 export type AnswerReveal = {
   readonly playback: AnswerPlayback

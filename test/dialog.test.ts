@@ -8,6 +8,7 @@ import {
   retryFailedQuestion,
   selectionActive,
   submitQuestion,
+  unmodifiedDeleteKey,
 } from "../src/dialog.ts"
 import type { InteractionMode } from "../src/interaction.ts"
 import type { ReadingView } from "../src/reading.ts"
@@ -103,6 +104,29 @@ describe("clear availability", () => {
     expect(canClearThread(mode({ waiting: true }))).toBe(false)
     expect(canClearThread(mode({ listed: true }))).toBe(false)
     expect(canClearThread(mode({ typed: true }))).toBe(false)
+  })
+})
+
+describe("clear key", () => {
+  const key = (changes: Partial<Parameters<typeof unmodifiedDeleteKey>[0]> = {}) => ({
+    key: "Delete",
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    metaKey: false,
+    ...changes,
+  })
+
+  test("plain Delete is accepted", () => {
+    expect(unmodifiedDeleteKey(key())).toBe(true)
+  })
+
+  test("each modifier rejects Delete and other keys are rejected", () => {
+    expect(unmodifiedDeleteKey(key({ ctrlKey: true }))).toBe(false)
+    expect(unmodifiedDeleteKey(key({ shiftKey: true }))).toBe(false)
+    expect(unmodifiedDeleteKey(key({ altKey: true }))).toBe(false)
+    expect(unmodifiedDeleteKey(key({ metaKey: true }))).toBe(false)
+    expect(unmodifiedDeleteKey(key({ key: "Backspace" }))).toBe(false)
   })
 })
 

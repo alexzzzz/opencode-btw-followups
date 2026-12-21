@@ -49,7 +49,7 @@ const CLAUDE_REASONER =
 const REASONING_MODELS: Partial<Record<Family, RegExp>> = {
   anthropic: CLAUDE_REASONER,
   bedrock: CLAUDE_REASONER,
-  effort: /^(?:gpt-5\.\d|magistral|mistral-large|grok-[3-9])/i,
+  effort: /^(?:gpt-5\.\d(?!.*codex)|magistral|mistral-large|grok-[3-9])/i,
   gemini: /^gemini-(?:2\.5|[3-9])/i,
   cohere: /^command-a/i,
   alibaba: /^qwen3/i,
