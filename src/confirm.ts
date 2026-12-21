@@ -14,6 +14,14 @@ export type ClearPress = {
   readonly repeated?: boolean
 }
 
+export const timeoutTimer = (): ClearTimer => ({
+  now: () => Date.now(),
+  after(ms: number, run: () => void) {
+    const id = setTimeout(run, ms)
+    return () => clearTimeout(id)
+  },
+})
+
 export type ClearConfirmOptions = {
   readonly count: () => number
   readonly clear: () => void

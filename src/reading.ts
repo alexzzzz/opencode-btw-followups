@@ -20,6 +20,13 @@ export type ReadingView = {
 
 export type AnswerIdentity = object | string | number
 
+export const sameReadingView = (before: ReadingView, now: ReadingView): boolean =>
+  before.above === now.above &&
+  before.below === now.below &&
+  before.newAnswers === now.newAnswers &&
+  before.hold === now.hold &&
+  before.place === now.place
+
 export const createReading = (place: Reading | undefined, turns: number) => {
   let saved = place
   let seen = turns

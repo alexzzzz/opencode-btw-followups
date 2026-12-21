@@ -1,7 +1,6 @@
 import {
   type Accessor,
   createEffect,
-  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -9,14 +8,20 @@ import {
   Show,
 } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
-import { createClearConfirm } from "../confirm.ts"
+import {
+  canClearThread,
+  createAnswerReveal,
+  createDialogClearConfirm,
+  dialogMode,
+  dialogPlaceholder,
+  retryAvailable,
+} from "../dialog.ts"
 import { belowLabel, copyLabel, countLabel } from "../footer.ts"
 import { reasoningLabel } from "../header.ts"
 import { NOT_BROWSING, draftOnClose, recalled, type Browse } from "../history.ts"
-import { retryQuestion, type InteractionMode } from "../interaction.ts"
-import { createAnswerPlayback, type Timer } from "../playback.ts"
+import type { InteractionMode } from "../interaction.ts"
 import { QUICK_PROMPTS, nextChoice, quickMarker } from "../quick.ts"
-import { createReading, type ReadingView, type Scrollbox } from "../reading.ts"
+import { createReading, sameReadingView, type Scrollbox } from "../reading.ts"
 import { type ReasoningState } from "../reasoning.ts"
 import { gapBelow, movedSinceLast, type Failure, type Reading, type SideState } from "../state.ts"
 
@@ -84,13 +89,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   let sticky = true
 
   const reading = createReading(props.state().place, props.state().turns.length)
-  const sameView = (before: ReadingView, now: ReadingView) =>
-    before.above === now.above &&
-    before.below === now.below &&
-    before.newAnswers === now.newAnswers &&
-    before.hold === now.hold &&
-    before.place === now.place
-  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameView })
+  const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameReadingView })
   const sync = () => setReadingView(reading.view())
 
   const scrollBoxTo = (element: HTMLDivElement, top: number) => {
@@ -135,25 +134,10 @@ export function ThreadDialog(props: ThreadDialogProps) {
     return scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
   }
 
-  const [revealed, setRevealed] = createSignal(0)
-  const timer: Timer = {
-    every(ms, tick) {
-      const id = setInterval(() => {
-        tick()
-        setRevealed((n) => n + 1)
-      }, ms)
-      return () => clearInterval(id)
-    },
-  }
-  const playableTurns = createMemo(() => props.state().turns.map((item) => item.turn))
-  const playback = createAnswerPlayback(props.sessionID, () => playableTurns(), timer)
-  const answerText = (index: number) => {
-    const turns = playableTurns()
-    const answer = turns[index]?.answer ?? ""
-    if (index !== turns.length - 1) return answer.trimEnd()
-    revealed()
-    return playback.text(index)
-  }
+  const { playback, answerText, playingTurn } = createAnswerReveal(
+    props.sessionID,
+    () => props.state(),
+  )
 
   const [typed, setTyped] = createSignal(false)
   const [listed, setListed] = createSignal(false)
@@ -161,7 +145,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   const [browse, setBrowse] = createSignal<Browse>(NOT_BROWSING)
   const [armed, setArmed] = createSignal(false)
 
-  const clearing = createClearConfirm({
+  const clearing = createDialogClearConfirm({
     count: () => props.state().turns.length,
     clear: () => {
       playback.stop()
@@ -169,13 +153,6 @@ export function ThreadDialog(props: ThreadDialogProps) {
       reading.clear()
       props.clear()
       sync()
-    },
-    timer: {
-      now: () => Date.now(),
-      after: (ms: number, run: () => void) => {
-        const id = setTimeout(run, ms)
-        return () => clearTimeout(id)
-      },
     },
     onArmed: setArmed,
   })
@@ -185,14 +162,8 @@ export function ThreadDialog(props: ThreadDialogProps) {
     const selection = window.getSelection()
     return selection !== null && selection.toString() !== ""
   }
-  const mode = (): InteractionMode => ({
-    waiting: props.state().active !== undefined,
-    typed: typed(),
-    listed: listed(),
-    hasTurns: turnCount() > 0,
-    canRetry: props.state().paused && props.state().failure?.question !== undefined,
-    canJump: readingView().above > 0 || readingView().below > 0,
-  })
+  const mode = (): InteractionMode =>
+    dialogMode(props.state(), typed(), listed(), readingView())
 
   function closeList() {
     if (!listed()) return
@@ -228,11 +199,6 @@ export function ThreadDialog(props: ThreadDialogProps) {
     sticky = !manualScroll
     reading.onScroll(adapter, turnCount())
     sync()
-  }
-
-  function playingTurn() {
-    const newest = playableTurns().at(-1)
-    return playback.revealing() ? newest : undefined
   }
 
   function tickFrame() {
@@ -288,7 +254,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
 
   function retryFailed(): boolean {
     if ((field?.value.length ?? 0) > 0) return false
-    if (selecting() || !props.state().failure?.question || !retryQuestion(mode())) return false
+    if (selecting() || !retryAvailable(props.state(), mode())) return false
     clearing.disarm()
     setBrowse(NOT_BROWSING)
     closeList()
@@ -397,18 +363,12 @@ export function ThreadDialog(props: ThreadDialogProps) {
     if (event.key === "Delete") clearing.release()
   }
 
-  const placeholder = () =>
-    props.state().active !== undefined
-      ? "ask to queue the next"
-      : props.state().paused
-        ? "ask to resume the queue"
-        : "ask a side question"
+  const placeholder = () => dialogPlaceholder(props.state())
   const thinkingText = () =>
     props.modelName() ? `${props.modelName()} is thinking...` : "thinking..."
   const countText = () => countLabel(turnCount(), props.state().pending.length)
   const reasoningText = () => reasoningLabel(props.reasoning(), "full")
-  const canClear = () =>
-    turnCount() > 0 && props.state().active === undefined && !listed() && !typed()
+  const canClear = () => canClearThread(mode())
   const clearWarning = () => {
     const count = turnCount()
     return count === 1 ? "click again to clear 1 question" : `click again to clear ${count} questions`
@@ -604,7 +564,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
                     <Show when={failure().question}>
                       <span class="btw-muted">{`Asked: ${failure().question}`}</span>
                     </Show>
-                    <Show when={failure().question && retryQuestion(mode())}>
+                    <Show when={retryAvailable(props.state(), mode())}>
                       <ctx.ui.Button
                         variant="neutral"
                         size="small"
