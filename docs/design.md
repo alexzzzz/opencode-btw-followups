@@ -940,9 +940,13 @@ drags and reads `window.getSelection()`. The question flows `askQuickPrompt`, `s
 and `retryFailedQuestion` own the disarm, browse reset, list close, scroll and ask/retry order;
 `quickListDecision` and `applyQuickDecision` own the quick-list Escape, arrow and plain-Enter
 decisions, the modified-Enter pass-through and the composing-event opt-out, and both dialogs
-consume them. The imperative dialog orchestration lives once in `src/dialog-controller.ts`,
-including the selection-guarded whole-thread copy, deferred composer focus and draft restore on
-mount, and the answer-count effect binding, with `src/terminal-controller.ts` and
+consume them. `submitQuestion` returns before every step when the trimmed question is empty, so an
+empty or whitespace-only composer leaves the clear warning, quick list, recall browse state,
+scroll position, new-answers notice and held reveal untouched, while an empty `Enter` still
+reaches `retryFailedQuestion` first in both windows because retry runs ahead of submit. The
+imperative dialog orchestration lives once in `src/dialog-controller.ts`, including the
+selection-guarded whole-thread copy, deferred composer focus and draft restore on mount, and the
+answer-count effect binding, with `src/terminal-controller.ts` and
 `src/desktop-controller.ts` supplying the terminal and desktop field, scroll, frame and keyboard
 adapters. The terminal and desktop dialog components are thin JSX composition over those
 controllers and the render-only view modules (`src/terminal-*.tsx` and `src/gui/view.tsx`). No new
