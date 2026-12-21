@@ -78,6 +78,7 @@ import {
   deferUnlessDisposed,
   dialogMode,
   dialogPlaceholder,
+  recallQuestion,
   retryAvailable,
   retryFailedQuestion,
   selectionActive,
@@ -756,11 +757,14 @@ export function ThreadDialog(props: {
     const box = field
     if (!box) return false
     const move = recalled(props.state().asked, browse(), direction, box.plainText, box.cursorOffset)
-    if (!move) return false
-    setBrowse(move.browse)
-    box.setText(move.text)
-    box.cursorOffset = move.cursor
-    return true
+    return recallQuestion(move, {
+      disarm: clearing.disarm,
+      setBrowse,
+      setText: (text) => box.setText(text),
+      setCursor: (cursor) => {
+        box.cursorOffset = cursor
+      },
+    })
   }
 
   const applyList = (effect: ListEffect) => {

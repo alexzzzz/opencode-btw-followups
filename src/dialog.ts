@@ -6,6 +6,7 @@ import {
   type ClearConfirmOptions,
 } from "./confirm.ts"
 import { retryQuestion, type InteractionMode } from "./interaction.ts"
+import type { Browse, Recall } from "./history.ts"
 import {
   createAnswerPlayback,
   type AnswerPlayback,
@@ -134,6 +135,24 @@ export type RetryFlow = {
   readonly closeList: () => void
   readonly scrollToEnd: () => void
   readonly retry: () => void
+}
+
+export type RecallFlow = {
+  readonly disarm: () => void
+  readonly setBrowse: (browse: Browse) => void
+  readonly setText: (text: string) => void
+  readonly setCursor: (cursor: number) => void
+  readonly setTyped?: (typed: boolean) => void
+}
+
+export const recallQuestion = (move: Recall | undefined, flow: RecallFlow): boolean => {
+  if (!move) return false
+  if (move.text.length > 0) flow.disarm()
+  flow.setBrowse(move.browse)
+  flow.setText(move.text)
+  flow.setCursor(move.cursor)
+  flow.setTyped?.(move.text.length > 0)
+  return true
 }
 
 export const retryFailedQuestion = (flow: RetryFlow): boolean => {
