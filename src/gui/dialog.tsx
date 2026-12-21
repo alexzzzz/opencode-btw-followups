@@ -112,8 +112,8 @@ export function ThreadDialog(props: ThreadDialogProps) {
   const sync = () => setReadingView(reading.view())
 
   const scrollBoxTo = (element: HTMLDivElement, top: number) => {
-    const most = Math.max(0, element.scrollHeight - element.clientHeight)
-    const target = Math.max(0, Math.min(most, Math.round(top)))
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight)
+    const target = Math.max(0, Math.min(maxScrollTop, Math.round(top)))
     if (Math.round(element.scrollTop) === target) return
     suppressScroll = true
     element.scrollTop = target
@@ -242,12 +242,12 @@ export function ThreadDialog(props: ThreadDialogProps) {
     const playing = playingTurn()
     const view = reading.view()
     if (
-      followDecision(
+      followDecision({
         following,
         grew,
-        playing !== undefined && view.hold,
-        view.place !== undefined,
-      )
+        hold: playing !== undefined && view.hold,
+        restore: view.place !== undefined,
+      })
     ) {
       scrollBoxTo(element, element.scrollHeight)
     }
@@ -399,6 +399,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   }
 
   function onRootKeyDown(event: KeyboardEvent) {
+    if (event.isComposing) return
     if (!event.ctrlKey || event.altKey || event.metaKey) return
     if (event.key === "ArrowUp") {
       event.preventDefault()

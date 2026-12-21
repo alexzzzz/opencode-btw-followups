@@ -38,12 +38,15 @@ export const sameReadingView = (before: ReadingView, now: ReadingView): boolean 
   before.hold === now.hold &&
   sameReading(before.place, now.place)
 
-export const followDecision = (
-  following: boolean,
-  grew: boolean,
-  hold: boolean,
-  restore: boolean,
-): boolean => following && grew && !hold && !restore
+export type FollowFrame = {
+  readonly following: boolean
+  readonly grew: boolean
+  readonly hold: boolean
+  readonly restore: boolean
+}
+
+export const followDecision = (frame: FollowFrame): boolean =>
+  frame.following && frame.grew && !frame.hold && !frame.restore
 
 export const createReading = (place: Reading | undefined, turns: number) => {
   let saved = place
@@ -101,7 +104,7 @@ export const createReading = (place: Reading | undefined, turns: number) => {
       if (playing === undefined) {
         holding = false
       } else if (playing !== lastAnswer) {
-        holding = atEnd(box) && held
+        holding = (atEnd(box) || holding) && held
         scrolledByHand = false
       }
       lastAnswer = playing

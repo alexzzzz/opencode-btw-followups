@@ -351,8 +351,10 @@ The evidence was taken against OpenCode 2.1.2 and `@opentui/core` 0.5.14.
   walk its candidates reach the composer and IME instead of asking a quick prompt, closing the
   list or moving the pick. The desktop window's capture listener returns at once for a
   composing event, before the decision runs or anything is prevented or stopped, so no key
-  path takes a composing press; the composer's own key handler also returns for a composing
-  event, so a committing Enter is never treated as a submit. Without an active composition
+  path takes a composing press; the composer's own key handler and the root handler for
+  `Ctrl+Up` and `Ctrl+Down` also return at once for a composing event, so a committing Enter is
+  never treated as a submit and a composing chord never toggles the list or closes the window.
+  Without an active composition
   plain Enter, Escape and the arrows keep their decisions above, and modified Enter still
   passes through. `test/quick.test.ts` holds composing Enter, Escape, ArrowUp and ArrowDown
   yielding no decision while the same keys without composition keep theirs.
@@ -623,16 +625,18 @@ do not fit wait below under the footer's `↓ n below`.
   (`CliRenderer.loop`), because the reveal's own effect runs before layout and would read the
   content height and the box's `screenY` one tick behind.
 - The hold belongs to a specific answer identity. A change from one answer identity to another, or
-  from no answer to an answer, starts a fresh hold for the newest question and clears the
-  manual-scroll release for that answer; the last observed identity becomes empty when nothing is
-  being revealed. A second answer whose reveal starts while the first is still playing therefore
-  gets its own hold, and a hand scroll during the previous reveal does not disable the next one.
-- The hold belongs to a reader who was at the bottom when the answer started. A reader parked
-  above is reading an older answer and is told what arrived below instead, so a window that
-  moved for them would fight the transcript they chose to read.
+  from no answer to an answer, starts a fresh hold for the newest question when the reader is at
+  the bottom or was already holding the previous answer, and clears the manual-scroll release for
+  that answer; the last observed identity becomes empty and the hold ends when nothing is being
+  revealed. A second answer whose reveal starts while the first is still playing therefore gets
+  its own fresh hold, even when the previous hold moved the reader off the bottom or they
+  hand-scrolled during that reveal.
+- A reader parked above who was neither at the bottom nor holding the previous answer is reading
+  an older answer and is told what arrived below instead, so a window that moved for them would
+  fight the transcript they chose to read.
 - A turn of the wheel or a scroll key lets go of the hold for that answer, so a reader who starts
   scrolling during the second and a half of the reveal is not pulled back on the next tick. The
-  next answer has a different identity and starts with a fresh hold.
+  next answer has a different identity and clears the release for its own fresh hold.
 - Reaching the bottom by any path clears the new-answer notice and advances what has been seen,
   so the notice describes only content still below the fold. The frame pass reconciles the
   at-end state as well as `onScroll`, because the viewport can arrive at the end without a
@@ -667,7 +671,8 @@ during a reveal, and a saved reading place waiting to be restored all block a bo
 frame with nothing to follow or restore does not write an unchanged scroll position.
 `test/reading.test.ts` holds the follow decision and the desktop frame scenarios: a long answer
 held through reveal completion, a short answer following the bottom, a parked reader, a
-hand-scroll release, and a fresh hold for the next answer.
+hand-scroll release, a second answer starting while the first is still revealing, and a fresh
+hold for the next answer.
 
 ## The footer row
 
@@ -1216,13 +1221,15 @@ answer-count change, when `ResizeObserver` reports that the transcript or its co
 after a scroll-to-end, and again only while an answer is revealing, a hold is active or a saved
 reading place is waiting to be restored. When none of those is true the loop stops, because an
 idle frame would read the transcript height and write the same scroll position back for nothing.
-The frame applies the shared `followDecision` from `src/reading.ts`, and `scrollBoxTo` clamps
-the target, skips the write when the rounded position already matches, and suppresses the
+The frame applies the shared `followDecision` from `src/reading.ts` to a named `FollowFrame`
+state of following, growth, hold and restore, and `scrollBoxTo` clamps the target, skips the write
+when the rounded position already matches, and suppresses the
 manual-scroll handler for programmatic scrolls. Quick prompts open as a floating block over the
 transcript; while open, a window capture listener takes Escape, the arrow keys and plain Enter
 so the list answers before the dialog or composer does. The listener returns at once for a
 composing event before the shared quick-list decision runs or anything is prevented or stopped,
-as under "The quick prompts". Modified Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes
+and the composer's key handler and the root `Ctrl+Up`/`Ctrl+Down` handler also return for a
+composing event, as under "The quick prompts". Modified Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes
 through to the focused field and host, so `Shift+Enter` still adds a line and the host shortcuts
 keep their meaning; Escape and the arrow keys keep their existing list behavior. The composer
 is a textarea with `Enter` to send, `Shift+Enter` for a new line, history recall at the field
