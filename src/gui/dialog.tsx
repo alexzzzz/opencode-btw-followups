@@ -1,17 +1,15 @@
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, onCleanup, onMount, Show } from "solid-js"
 import type { Context } from "@opencode/plugin/gui"
 import { createDesktopDialogController } from "../desktop-controller.ts"
-import { QUICK_PROMPTS } from "../quick.ts"
 import { type ReasoningState } from "../reasoning.ts"
-import { gapBelow, movedSinceLast, type Failure, type Reading, type SideState } from "../state.ts"
+import { movedSinceLast, type Reading, type SideState } from "../state.ts"
+import {
+  ComposerView,
+  FooterView,
+  HeaderView,
+  QuickListView,
+  TranscriptView,
+} from "./view.tsx"
 
 export type ThreadDialogProps = {
   readonly ctx: Context
@@ -29,41 +27,6 @@ export type ThreadDialogProps = {
   readonly copy: () => void
   readonly close: () => void
   readonly onClosed: (draft: string, place: Reading | undefined) => void
-}
-
-function TurnView(props: {
-  readonly ctx: Context
-  readonly question: string
-  readonly answer?: () => string
-  readonly waiting?: boolean
-  readonly carriedOn?: () => boolean
-  readonly anchor?: (element: HTMLDivElement) => void
-}) {
-  const ctx = props.ctx
-
-  return (
-    <div class="btw-turn">
-      <div
-        class="btw-question"
-        classList={{ "btw-question-waiting": props.waiting === true }}
-        ref={(element) => {
-          props.anchor?.(element)
-        }}
-      >
-        {props.question}
-      </div>
-      <Show when={props.answer}>
-        <div class="btw-answer">
-          <ctx.ui.Markdown text={props.answer!()} class="btw-markdown" />
-        </div>
-        <Show when={props.carriedOn?.()}>
-          <div class="btw-gap" role="separator">
-            the session behind btw carried on
-          </div>
-        </Show>
-      </Show>
-    </div>
-  )
 }
 
 export function ThreadDialog(props: ThreadDialogProps) {
@@ -110,176 +73,63 @@ export function ThreadDialog(props: ThreadDialogProps) {
   return (
     <ctx.ui.Dialog title="btw" description="Side questions stay out of the conversation." size="x-large">
       <div class="btw-root" onKeyDown={controller.onRootKeyDown} onKeyUp={controller.onRootKeyUp}>
-        <header class="btw-header">
-          <span class="btw-title">btw</span>
-          <Show when={controller.countText()}>
-            <span class="btw-muted">{controller.countText()}</span>
-          </Show>
-          <span class="btw-spacer" />
-          <ctx.ui.Button variant="ghost-muted" size="small" onClick={controller.toggleList}>
-            {controller.marker()}
-          </ctx.ui.Button>
-          <ctx.ui.Button
-            variant="ghost-muted"
-            size="small"
-            class="btw-reasoning"
-            disabled={!props.canToggleReasoning()}
-            onClick={props.onReasoning}
-          >
-            {controller.reasoningText()}
-          </ctx.ui.Button>
-        </header>
+        <HeaderView
+          ctx={ctx}
+          countText={controller.countText}
+          marker={controller.marker}
+          reasoningText={controller.reasoningText}
+          canToggleReasoning={props.canToggleReasoning}
+          onToggleList={controller.toggleList}
+          onReasoning={props.onReasoning}
+        />
 
         <div class="btw-body">
           <Show when={controller.listed()}>
-            <div class="btw-quick" role="listbox" aria-label="Quick prompts">
-              <For each={QUICK_PROMPTS}>
-                {(prompt, index) => (
-                  <button
-                    type="button"
-                    class="btw-quick-row"
-                    classList={{ "btw-quick-picked": controller.chosen() === index() }}
-                    role="option"
-                    aria-selected={controller.chosen() === index()}
-                    onMouseEnter={() => controller.setChosen(index())}
-                    onClick={() => {
-                      controller.askQuick(prompt)
-                    }}
-                  >
-                    <span class="btw-quick-number">{`${index() + 1}.`}</span>
-                    <span>{prompt}</span>
-                  </button>
-                )}
-              </For>
-            </div>
+            <QuickListView
+              chosen={controller.chosen}
+              setChosen={controller.setChosen}
+              askQuick={controller.askQuick}
+            />
           </Show>
 
-          <div
-            class="btw-transcript"
-            ref={(element) => {
-              controller.attachScroller(element)
-            }}
+          <TranscriptView
+            ctx={ctx}
+            state={props.state}
+            sessionMoved={sessionMoved}
+            answerText={controller.answerText}
+            turnCount={controller.turnCount}
+            thinkingText={controller.thinkingText}
+            retryAvailable={controller.retryAvailable}
+            retryFailed={controller.retryFailed}
+            attachScroller={controller.attachScroller}
             onScroll={controller.onScroll}
-          >
-            <div class="btw-transcript-inner">
-              <For each={props.state().turns}>
-                {(item, index) => (
-                  <TurnView
-                    ctx={ctx}
-                    question={item.turn.question}
-                    answer={() => controller.answerText(index())}
-                    carriedOn={() =>
-                      gapBelow(props.state().turns, index(), sessionMoved())
-                    }
-                    anchor={(element) => {
-                      if (index() === controller.turnCount() - 1) controller.attachHeld(element)
-                    }}
-                  />
-                )}
-              </For>
-
-              <Show when={props.state().active}>
-                {(active: Accessor<string>) => (
-                  <div class="btw-turn">
-                    <TurnView ctx={ctx} question={active()} />
-                    <div class="btw-thinking">
-                      <ctx.ui.Loader size="small" />
-                      <span>{controller.thinkingText()}</span>
-                    </div>
-                  </div>
-                )}
-              </Show>
-
-              <For each={props.state().pending}>
-                {(question) => <TurnView ctx={ctx} question={question} waiting />}
-              </For>
-
-              <Show when={props.state().failure}>
-                {(failure: Accessor<Failure>) => (
-                  <div class="btw-failure">
-                    <Show when={failure().title}>
-                      <span class="btw-error btw-bold">{failure().title}</span>
-                    </Show>
-                    <span class="btw-error">{failure().message}</span>
-                    <Show when={failure().question}>
-                      <span class="btw-muted">{`Asked: ${failure().question}`}</span>
-                    </Show>
-                    <Show when={controller.retryAvailable()}>
-                      <ctx.ui.Button
-                        variant="neutral"
-                        size="small"
-                        icon="outline-rotate-clockwise"
-                        onClick={() => {
-                          controller.retryFailed()
-                        }}
-                      >
-                        Retry question
-                      </ctx.ui.Button>
-                    </Show>
-                  </div>
-                )}
-              </Show>
-            </div>
-          </div>
-        </div>
-
-        <div class="btw-composer">
-          <textarea
-            ref={(element) => {
-              controller.attachField(element)
-            }}
-            rows={2}
-            aria-label="Side question"
-            placeholder={controller.placeholder()}
-            onInput={controller.onInput}
-            onKeyDown={controller.onFieldKeyDown}
+            attachHeld={controller.attachHeld}
           />
-          <div class="btw-composer-bar">
-            <span class="btw-hint">Enter sends · Shift+Enter adds a line</span>
-            <ctx.ui.Button
-              variant="submit"
-              size="small"
-              icon="arrow-up"
-              disabled={!controller.typed()}
-              onClick={controller.submit}
-            >
-              Send
-            </ctx.ui.Button>
-          </div>
         </div>
 
-        <div class="btw-footer">
-          <Show when={controller.turnCount() > 0}>
-            <ctx.ui.Button
-              variant="ghost-muted"
-              size="small"
-              icon="copy"
-              onClick={controller.copyThread}
-            >
-              {controller.copyText()}
-            </ctx.ui.Button>
-          </Show>
-          <Show when={controller.canClear()}>
-            <ctx.ui.Button
-              variant={controller.armed() ? "danger" : "ghost-muted"}
-              size="small"
-              icon="trash"
-              onClick={controller.clearClick}
-            >
-              {controller.armed() ? controller.clearWarning() : "clear thread"}
-            </ctx.ui.Button>
-          </Show>
-          <Show when={controller.notice()}>
-            <ctx.ui.Button
-              variant="ghost"
-              size="small"
-              class={controller.view().newAnswers > 0 ? "btw-accent btw-footer-right" : "btw-footer-right"}
-              onClick={controller.scrollToEnd}
-            >
-              {controller.notice()}
-            </ctx.ui.Button>
-          </Show>
-        </div>
+        <ComposerView
+          ctx={ctx}
+          placeholder={controller.placeholder}
+          typed={controller.typed}
+          attachField={controller.attachField}
+          onInput={controller.onInput}
+          onFieldKeyDown={controller.onFieldKeyDown}
+          submit={controller.submit}
+        />
+
+        <FooterView
+          ctx={ctx}
+          turnCount={controller.turnCount}
+          copyText={controller.copyText}
+          copyThread={controller.copyThread}
+          canClear={controller.canClear}
+          armed={controller.armed}
+          clearWarning={controller.clearWarning}
+          clearClick={controller.clearClick}
+          notice={controller.notice}
+          accentNotice={() => controller.view().newAnswers > 0}
+          scrollToEnd={controller.scrollToEnd}
+        />
       </div>
     </ctx.ui.Dialog>
   )
