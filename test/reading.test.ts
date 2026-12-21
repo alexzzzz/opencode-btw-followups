@@ -461,14 +461,14 @@ describe("restoring the reading position", () => {
     expect(reading.view().place).toBeUndefined()
   })
 
-  test("a saved bottom settles to the new bottom of a shorter transcript", () => {
+  test("a saved bottom settles to the clamped new bottom of a shorter transcript", () => {
     const { box, scrolled } = probe({ scrollHeight: 60 })
     const reading = createReading({ top: 90, height: 10, scrollHeight: 100 }, 1)
     reading.entered(box)
     expect(scrolled).toEqual([])
 
     reading.onFrame(box, 1, undefined, false)
-    expect(scrolled).toEqual([60])
+    expect(scrolled).toEqual([50])
     expect(reading.view().place).toBeUndefined()
   })
 
