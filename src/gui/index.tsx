@@ -4,10 +4,14 @@ import contract, { enabledOf } from "../contract.ts"
 import { threadCopy } from "../copy.ts"
 import {
   createSpokenCountTracker,
-  readSessionModel,
   type GuiMessageClient,
   type GuiModelClient,
 } from "../gui-model.ts"
+import {
+  createModelRefresher,
+  createSessionDeleteStream,
+  type GuiEventClient,
+} from "../gui-session.ts"
 import { releasePlayback } from "../playback.ts"
 import {
   reasoningCanToggle,
@@ -18,6 +22,7 @@ import { createReasoningSettings } from "../reasoning-settings.ts"
 import { showsBadge, stateOf, type Reading, type Sides } from "../state.ts"
 import { createSessionThread, type SessionThread } from "../thread.ts"
 import { ThreadDialog } from "./dialog.tsx"
+import { createSelectionGuard } from "./selection.ts"
 import { GUI_CSS } from "./styles.ts"
 
 export default Plugin.define({
@@ -46,16 +51,16 @@ export default Plugin.define({
 
     let dialogHandle: ReturnType<typeof context.dialogs.open> | undefined
     let dialogToken = 0
-    let modelRequest = 0
     const skipRemember = new Set<number>()
+    const selection = createSelectionGuard()
 
-    async function refreshModel(sessionID: string) {
-      const seq = ++modelRequest
-      const result = await readSessionModel(context.client as unknown as GuiModelClient, sessionID)
-      if (seq !== modelRequest) return
-      setModel(result.entry)
-      setModelName(result.name)
-    }
+    const modelRefresher = createModelRefresher(
+      context.client as unknown as GuiModelClient,
+      (result) => {
+        setModel(result.entry)
+        setModelName(result.name)
+      },
+    )
 
     function lowerWindow() {
       const handle = dialogHandle
@@ -82,42 +87,14 @@ export default Plugin.define({
       }
     }
 
-    const deleteHandlers = new Set<(sessionID: string) => void>()
-    const stopWatch = new AbortController()
-
-    const sleep = (ms: number) =>
-      new Promise<void>((resolve) => {
-        const finish = () => {
-          clearTimeout(timer)
-          stopWatch.signal.removeEventListener("abort", finish)
-          resolve()
-        }
-        const timer = setTimeout(finish, ms)
-        stopWatch.signal.addEventListener("abort", finish, { once: true })
-      })
-
-    void (async () => {
-      while (!stopWatch.signal.aborted) {
-        try {
-          for await (const event of context.client.event.subscribe({
-            types: ["session.deleted"],
-            signal: stopWatch.signal,
-          })) {
-            if (stopWatch.signal.aborted) break
-            if (event.type !== "session.deleted") continue
-            const sessionID = event.data.sessionID
-            if (windowSession() === sessionID) {
-              skipRemember.add(dialogToken)
-              lowerWindow()
-            }
-            spokenTracker.forget(sessionID)
-            for (const handler of [...deleteHandlers]) handler(sessionID)
-          }
-        } catch {}
-        if (stopWatch.signal.aborted) break
-        await sleep(1500)
+    const events = createSessionDeleteStream(context.client as unknown as GuiEventClient)
+    const stopOwnDeletes = events.onDeleted((sessionID) => {
+      if (windowSession() === sessionID) {
+        skipRemember.add(dialogToken)
+        lowerWindow()
       }
-    })()
+      spokenTracker.forget(sessionID)
+    })
 
     const thread: SessionThread = createSessionThread({
       async generate(sessionID, prompt, signal) {
@@ -126,12 +103,7 @@ export default Plugin.define({
         if (sides().has(sessionID)) await spokenTracker.refresh(sessionID)
         return result
       },
-      onDeleted(handler) {
-        deleteHandlers.add(handler)
-        return () => {
-          deleteHandlers.delete(handler)
-        }
-      },
+      onDeleted: events.onDeleted,
       spoken,
       current: currentSessionID,
       raise(sessionID) {
@@ -147,6 +119,7 @@ export default Plugin.define({
     })
 
     async function copyThread(sessionID: string) {
+      if (selection.selecting()) return
       const turns = view(sessionID).turns
       if (turns.length === 0) return
       const whole = threadCopy(turns.map((item) => item.turn))
@@ -189,6 +162,7 @@ export default Plugin.define({
             sessionID={sessionID}
             state={() => view(sessionID)}
             spoken={() => spoken(sessionID)}
+            selecting={selection.selecting}
             modelName={modelName}
             reasoning={() => reasoningStateFor(model(), reasoningOn())}
             canToggleReasoning={() => reasoningCanToggle(model())}
@@ -214,7 +188,7 @@ export default Plugin.define({
       }
       dialogHandle = handle
       setWindowSession(sessionID)
-      void refreshModel(sessionID)
+      void modelRefresher.refresh(sessionID)
       void spokenTracker.refresh(sessionID)
       if (view(sessionID).pending.length > 0) thread.send(sessionID)
       if (question?.trim()) ask(sessionID, question)
@@ -307,7 +281,9 @@ export default Plugin.define({
     return () => {
       lowerWindow()
       thread.dispose()
-      stopWatch.abort()
+      stopOwnDeletes()
+      events.stop()
+      selection.dispose()
       for (const dispose of cleanups.reverse()) {
         try {
           void dispose()

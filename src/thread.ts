@@ -1,3 +1,4 @@
+import { sameReading } from "./reading.ts"
 import { remembered } from "./history.ts"
 import { thread as buildPrompt } from "./prompt.ts"
 import {
@@ -48,14 +49,6 @@ export type SessionThread = {
 type Outcome = "answered" | "empty" | "failed" | "dropped"
 
 const NO_MESSAGE = "The side question threw something with no message."
-
-const sameReading = (left: SideState["place"], right: SideState["place"]) =>
-  left === right ||
-  (left !== undefined &&
-    right !== undefined &&
-    left.top === right.top &&
-    left.height === right.height &&
-    left.scrollHeight === right.scrollHeight)
 
 const errorMessage = (error: unknown) => {
   const message = (error instanceof Error ? error.message : String(error)).trim()

@@ -48,7 +48,7 @@
     "test": "bun test",
     "check": "bun run typecheck && bun test && bun run build",
     "release:smoke": "bun run check && node scripts/release-smoke.mjs",
-    "deploy": "bun run build && node scripts/deploy.mjs",
+    "deploy": "node scripts/deploy.mjs",
     "deploy:check": "node scripts/deploy.mjs --check",
     "config:path": "node scripts/config-dir.mjs",
     "prepack": "bun run build",

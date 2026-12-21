@@ -719,7 +719,10 @@ The same table entry appears in the command palette as "Copy the whole side thre
 default keybind tables at OpenCode v2.0.19, v2.2.5 and the current development source contain no
 `ctrl+shift+c` binding. The dialog's modal layer can therefore take it ahead of the focused
 composer. The copy action checks the shared selection guard before it writes, so a mouse release
-over `copy thread` leaves the selected text for the host's own copy-on-select handler.
+over `copy thread` leaves the selected text for the host's own copy-on-select handler. The
+desktop footer click and command-palette copy check the same shared decision: the desktop tracks
+pointer drags beside the DOM selection, so an active drag or a held selection blocks copying
+there too.
 
 The `queue` entry in the table carries no keymap command of its own: `Enter` is already the
 composer's submit, so the dialog leaves that intent a no-op and the field does the work. The entry
@@ -777,8 +780,9 @@ and closing an unused fresh window leaves no residue. A non-empty draft still cr
 and an existing entry still updates its draft and reading place, including a zero-turn failed or
 pending session whose saved place must survive reopening. Remembering the same draft and the same
 reading measurement publishes no redundant update; reading places compare by value on `top`,
-`height` and `scrollHeight`. `test/thread.test.ts` covers these remembering rules as well as the
-queue lifecycle.
+`height` and `scrollHeight` through the shared `sameReading` helper in `src/reading.ts`, which
+also backs reading-view equality. `test/thread.test.ts` covers these remembering rules as well
+as the queue lifecycle.
 
 The loop drains the queue once more on its way out, because a question asked in the tick between
 the last answer and the end of the loop finds the session busy, lands in the queue, and would
@@ -844,28 +848,41 @@ is empty. Asking a new question is the other recovery path, and the placeholder 
 resumes the queue. A selection drag holds both retry paths off, like it holds the quick prompts
 and answer copying off.
 
-The spoken-message count a turn is compared against scans the session's cached message list
-(`context.data.session.message`) and counts `user` and `assistant` entries. `src/window.tsx`
-memoizes `sessionMoved` once per side-state change and shares that value across every rendered
-turn, so each turn's `gapBelow` reads the shared boolean instead of rescanning every message on
-every turn. The pure `movedSinceLast` and `gapBelow` rules in `src/state.ts` and the divider
-logic stay unchanged. Typecheck and the manual long-thread pass cover the timing; as with other
-timing work in this repository, the unit suite adds no timing threshold.
+The spoken-message count a turn is compared against counts `user` and `assistant` entries. The
+terminal scans the session's cached message list (`context.data.session.message`), and
+`src/window.tsx` memoizes `sessionMoved` once per side-state change and shares that value across
+every rendered turn, so each turn's `gapBelow` reads the shared boolean instead of rescanning
+every message on every turn. The desktop half has no reactive message cache and walks every page
+of `client.message.list` through its next cursor as described under "The desktop GUI half"; its
+dialog memoizes `movedSinceLast` once per side state and transcript the same way. The pure
+`movedSinceLast` and `gapBelow` rules in `src/state.ts` and the divider logic stay unchanged.
+Typecheck and the manual long-thread pass cover the timing; as with other timing work in this
+repository, the unit suite adds no timing threshold.
 
 ## The dialog helpers shared by both windows
 
-The reveal timer and newest-answer text selection, reading-view equality, clear-confirmation
-timer wiring, mode derivation, placeholder text, and retry and clear availability live once in
-`src/dialog.ts`; `sameReadingView` lives in `src/reading.ts`, and `timeoutTimer` in `src/confirm.ts`.
-`createAnswerReveal` returns the playback, `answerText` and `playingTurn`, so both windows read the
-same newest-answer value; `createDialogClearConfirm` supplies the timeout-backed timer;
+The reveal timer and newest-answer text selection, clear-confirmation timer wiring, mode
+derivation, placeholder text, retry and clear availability, selection decision and the question
+action flows live once in `src/dialog.ts`; reading equality lives in `src/reading.ts`,
+`timeoutTimer` in `src/confirm.ts`, and the quick-list key decision in `src/quick.ts`.
+`createAnswerReveal` returns the playback, `answerText` and `playingTurn`, so both windows read
+the same newest-answer value; `createDialogClearConfirm` supplies the timeout-backed timer;
 `dialogMode`, `dialogPlaceholder`, `canClearThread` and `retryAvailable` own the pure derivations
-both dialogs used to copy. The terminal and desktop dialog components keep their own rendering
-trees, field access, scroll adapters and event bindings, and consume these helpers. No new
-dependency is introduced; the shared module uses the Solid primitives both halves already use.
-`test/dialog.test.ts` holds the helper outputs, `test/reading.test.ts` holds `sameReadingView`, and
-the existing playback, reading, confirmation and interaction tests continue to cover behavior;
-typechecking covers both JSX projects.
+both dialogs used to copy. `canClearThread` lives in `src/interaction.ts` beside `retryQuestion`
+and is consumed by the clear binding, its hint and the desktop dialog, so the terminal and
+desktop cannot drift and there is no circular import. `selectionActive` is the shared selection
+decision: the terminal feeds it the renderer's dragging flag and selected text, while
+`src/gui/selection.ts` tracks DOM pointer drags and reads `window.getSelection()`. The question
+flows `askQuickPrompt`, `submitQuestion` and `retryFailedQuestion` own the disarm, browse reset,
+list close, scroll and ask/retry order; `quickListDecision` and `applyQuickDecision` own the
+quick-list Escape, arrow and plain-Enter decisions and the modified-Enter pass-through, and both
+dialogs consume them. The terminal and desktop dialog components keep their own rendering trees,
+field access, scroll adapters and event bindings, and consume these helpers. No new dependency is
+introduced; the shared module uses the Solid primitives both halves already use.
+`test/dialog.test.ts` holds the helper outputs and action-flow order, `test/reading.test.ts`
+holds `sameReading` and `sameReadingView`, `test/quick.test.ts` holds the key decisions and
+`test/interaction.test.ts` holds the shared clear predicate beside the existing playback,
+reading, confirmation and interaction coverage; typechecking covers both JSX projects.
 
 ## Reasoning in a side answer
 
@@ -1095,14 +1112,19 @@ The desktop app loads a plugin's GUI as a prebuilt CommonJS bundle. The package 
 `exports` is read from `gui-experimental.cjs` at its root, as `@opencode/plugin/host` resolves
 both forms. The host assigns the server plugin's id, so the GUI bundle declares no id of its own.
 `scripts/deploy.mjs` builds the current bundle from the GUI sources into a temporary directory and
-copies it beside the terminal sources in the config plugin directory, and `bun run deploy` runs the
-package build first. `planDeploy` in the same script is the pure comparison over source, built bundle
-and target snapshots; `deploy:check` builds the expected bundle in a temporary directory and compares
-it with the target without writing to the target. An installed bundle with no expected build counts as
-outdated, so a stale desktop bundle cannot pass. A directory plugin without the bundle still runs in
-the terminal and simply has no GUI half. `test/deploy.test.ts` covers a current copy, stale terminal
-sources, a desktop source change changing the expected bundle, a stale orphan GUI bundle, an
-untouched target on check, and deploy replacing a stale bundle.
+copies it beside the terminal sources in the config plugin directory, and `bun run deploy` runs
+that command directly so a GUI build failure cannot stop the cleanup. `planDeploy` in the same
+script is the pure comparison over source, built bundle and target snapshots, with the desktop
+side grouped into one structured GUI plan; `deploy:check` builds the expected bundle in a
+temporary directory and compares it with the target without writing to the target. When the
+expected bundle cannot be built the command passes no built bundle to the plan: an installed
+bundle is then an orphan, the check exits nonzero and reports `extra gui-experimental.cjs (no
+current build)`, and normal deploy removes it instead of leaving it looking current. A directory
+plugin without the bundle still runs in the terminal and simply has no GUI half.
+`test/deploy.test.ts` covers a current copy, stale terminal sources, a desktop source change
+changing the expected bundle, a stale orphan GUI bundle, an untouched target on check, deploy
+replacing a stale bundle, and the CLI orphan check and removal when the GUI source cannot be
+built.
 
 The GUI entry is `src/gui/index.tsx`, a `Plugin.define({ setup })` from `@opencode/plugin/gui`.
 The window setup runs once per desktop window and keeps its own threads in memory, keyed by
@@ -1133,8 +1155,12 @@ when a refresh returns no count, ignores a refresh superseded by a newer sequenc
 publishes only when a session's count changes. The count refreshes when the dialog opens and,
 after each side answer, only while that session still has side state. A deleted session removes
 its request sequence and cached count so a late refresh cannot write a result back, while other
-sessions keep theirs. `test/gui-model.test.ts` holds the paging, filtering, failure, ordering and
-deletion rules. The reasoning RPC contract is unchanged and is called through `ctx.client.rpc`.
+sessions keep theirs. `src/gui-session.ts` runs the reconnecting `session.deleted` event stream
+and the serial model refresh; the entrypoint registers its window/spoken cleanup before the
+thread's own deletion handler, preserving the order. `test/gui-model.test.ts` holds the paging,
+repeated-cursor, filtering, failure, ordering and deletion rules, and `test/gui-session.test.ts`
+holds the model-refresh ordering and delete dispatch. The reasoning RPC contract is unchanged and
+is called through `ctx.client.rpc`.
 
 The dialog body uses DOM elements and host `ctx.ui` components rather than terminal renderables:
 `ctx.ui.Markdown` renders answers, `ctx.ui.Loader` marks the active question, and host buttons
@@ -1147,10 +1173,13 @@ Enter — `Shift`, `Ctrl`, `Alt` or `Meta` — passes through to the focused fie
 `Shift+Enter` still adds a line and the host shortcuts keep their meaning; Escape and the arrow
 keys keep their existing list behavior. The composer is a textarea with `Enter` to send,
 `Shift+Enter` for a new line, history recall at the field ends, and the shared `Delete`
-confirmation when empty. The `btw` composer pill is the badge for work
-that is active, queued, or failed while the window is down. The package's `./gui-experimental`
-bundle keeps every package external, because the app provides its own Solid, OpenCode and
-plugin SDK instances.
+confirmation when empty. The `btw` composer pill is the badge for work that is active, queued,
+or failed while the window is down. Whole-thread copy from the footer button and the command
+palette checks the shared selection guard: `src/gui/selection.ts` tracks pointer drags beside
+`window.getSelection()`, so an active drag or held text leaves the selection to the host.
+`movedSinceLast` is memoized once per side state and transcript in the desktop dialog as in the
+terminal one. The package's `./gui-experimental` bundle keeps every package external, because the
+app provides its own Solid, OpenCode and plugin SDK instances.
 
 The GUI sources live under `src/gui` and are excluded from the root `tsconfig.json`, because
 their JSX compiles for Solid's DOM runtime (`solid-js/web`) while the terminal JSX compiles for
@@ -1223,10 +1252,11 @@ The evidence behind the checkout instructions in `README.md`.
   cp dist/gui-experimental.cjs "$config/plugins/btw-followups/"
   ```
 
-  On Windows, `bun run deploy` runs the build and the same copy through the shared resolver.
-  The directory form runs the unbuilt sources, and the host picks the reload up from the file
-  change. A TUI left open across a reload keeps the old dialog on the host's stack. A desktop
-  window loads the GUI bundle at startup, so reload or restart the app after deploying it.
+  On Windows, `bun run deploy` runs the same copy through the shared resolver and builds the GUI
+  bundle from the current sources. The directory form runs the unbuilt sources, and the host picks
+  the reload up from the file change. A TUI left open across a reload keeps the old dialog on the
+  host's stack. A desktop window loads the GUI bundle at startup, so reload or restart the app
+  after deploying it.
 - A plugin installed from a directory shows as `local` in `opencode plugin list` and in the
   plugins dialog. A version appears there only for a plugin installed from npm, because the
   version belongs to the package the host installed.
@@ -1283,8 +1313,10 @@ the height arithmetic that keeps the panel on the terminal, the store that keeps
 session, the recall walk with the 100-question cap and index rebasing after trims, the
 clear-confirmation state machine, the reasoning resolution including Claude 3.7 ids in both naming
 orders, the reasoning settings controller with its retryable initial read, the desktop model
-lookup with its located catalogue fallback, the paged whole-session spoken-message count and its
-per-session tracker cleanup, the shared dialog helper outputs and reading-view equality, the
+lookup with its located catalogue fallback, the paged whole-session spoken-message count with
+repeated-cursor handling and its per-session tracker cleanup, the desktop session event stream and
+model-refresh ordering, the shared dialog helper outputs, question action flows and selection
+decision, quick-list key decisions, shared clear predicate and reading equality, the
 whole-thread copy text, and the footer's whole-row fitting across narrow and wide panels
 including the compact notice, omitted copy label, minimal clear warning and queue-hint condition. `test/index.test.ts` drives the server entrypoint
 with a fake host and holds the reduced server handoff, including a catalogue that exists only at
@@ -1298,8 +1330,8 @@ The packaging is verified by `bun run release:smoke`. The command packs a clean 
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a
 plain Bun process. It also verifies dependency resolution and canonical config deployment against
 the real host binaries. `test/package.test.ts` keeps the standalone `npm pack` build gate small, and
-`test/deploy.test.ts` holds the host-reported target, XDG behavior and build-backed deployment
-freshness.
+`test/deploy.test.ts` holds the host-reported target, XDG behavior, build-backed deployment
+freshness and the CLI orphan-bundle check and removal.
 
 The TUI half is verified by hand: rendering, scrolling, the composer, the spinner, the quick list
 and its wrap and scroll behavior, a quick question asked by a click, a click on a completed answer
@@ -1331,8 +1363,9 @@ the transcript is tall enough.
 The desktop GUI half is verified by hand: opening the dialog from `/btw`, the command palette,
 the shortcut, and the composer pill; sending a question, queueing a follow-up, and seeing the
 reveal and spinner; quick prompts by click and keyboard, where plain Enter asks the pick and
-modified Enter passes through to the field and host; copy thread, clear confirmation, retry after
-a failed answer, the reasoning toggle, draft and reading-place restore, the new-answer notice, and
+modified Enter passes through to the field and host; copy thread from the footer and command
+palette, held off while a text selection is dragged or held, clear confirmation, retry after a
+failed answer, the reasoning toggle, draft and reading-place restore, the new-answer notice, and
 the dialog closing on Escape while the quick list is open only closing the list. Deleting a
 session drops its spoken count without affecting another session's, and a long thread in a long
 session is checked by hand for terminal input and render responsiveness.

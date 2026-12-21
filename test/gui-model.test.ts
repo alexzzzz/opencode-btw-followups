@@ -256,6 +256,23 @@ describe("the GUI spoken count", () => {
     }
     expect(await readSpokenCount(client, "ses_a")).toBeUndefined()
   })
+
+  test("a repeated pagination cursor leaves the count unknown", async () => {
+    let calls = 0
+    const client: GuiMessageClient = {
+      message: {
+        list: async () => {
+          calls += 1
+          return {
+            data: [{ type: "user" }],
+            cursor: { next: "page-2" },
+          }
+        },
+      },
+    }
+    expect(await readSpokenCount(client, "ses_a")).toBeUndefined()
+    expect(calls).toBe(2)
+  })
 })
 
 describe("the GUI spoken count tracker", () => {

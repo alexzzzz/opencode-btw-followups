@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createReading, sameReadingView } from "../src/reading.ts"
+import { createReading, sameReading, sameReadingView } from "../src/reading.ts"
 import type { Scrollbox } from "../src/reading.ts"
 import type { Reading } from "../src/state.ts"
 
@@ -285,7 +285,16 @@ describe("reading view equality", () => {
     expect(sameReadingView(base, { ...base, below: 9 })).toBe(false)
     expect(sameReadingView(base, { ...base, newAnswers: 9 })).toBe(false)
     expect(sameReadingView(base, { ...base, hold: false })).toBe(false)
-    expect(sameReadingView(base, { ...base, place: { ...place } })).toBe(false)
+    expect(sameReadingView(base, { ...base, place: { ...place, top: 21 } })).toBe(false)
     expect(sameReadingView(base, { ...base, place: undefined })).toBe(false)
+  })
+
+  test("saved places compare by value", () => {
+    expect(sameReading(place, { ...place })).toBe(true)
+    expect(sameReading(undefined, undefined)).toBe(true)
+    expect(sameReading(place, undefined)).toBe(false)
+    expect(sameReading(place, { ...place, height: 11 })).toBe(false)
+    expect(sameReading(place, { ...place, scrollHeight: 101 })).toBe(false)
+    expect(sameReadingView(base, { ...base, place: { ...place } })).toBe(true)
   })
 })
