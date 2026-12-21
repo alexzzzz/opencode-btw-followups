@@ -3,6 +3,7 @@ import type { Context } from "@opencode/plugin/gui"
 import { createDesktopDialogController } from "../desktop-controller.ts"
 import { type ReasoningState } from "../reasoning.ts"
 import { movedSinceLast, type Reading, type SideState } from "../state.ts"
+import { createQuickListScroll } from "./quick-scroll.ts"
 import {
   ComposerView,
   FooterView,
@@ -45,10 +46,16 @@ export function ThreadDialog(props: ThreadDialogProps) {
     onClosed: (draft, place) => props.onClosed(draft, place),
   })
   const sessionMoved = createMemo(() => movedSinceLast(props.state().turns, props.spoken()))
+  const quickScroll = createQuickListScroll()
 
   createEffect(() => {
     props.state()
     controller.scheduleFrame()
+  })
+
+  createEffect(() => {
+    if (!controller.listed()) return
+    quickScroll.reveal(controller.chosen())
   })
 
   controller.trackAnswerCount(() => props.state().turns.length)
@@ -87,6 +94,8 @@ export function ThreadDialog(props: ThreadDialogProps) {
               chosen={controller.chosen}
               setChosen={controller.setChosen}
               askQuick={controller.askQuick}
+              attachList={quickScroll.attachList}
+              attachRow={quickScroll.attachRow}
             />
           </Show>
 

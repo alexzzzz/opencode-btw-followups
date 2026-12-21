@@ -68,7 +68,8 @@ shows.
   window: thin JSX composition over `src/desktop-controller.ts` and `src/gui/view.tsx`.
   `src/gui/view.tsx` holds the render-only turn, transcript, header, quick-list, composer and
   footer views, `src/gui/field.ts` adapts the DOM textarea and measures its rendered visual rows
-  for the composer arrow rule, `src/gui/selection.ts` is the desktop DOM selection guard and
+  for the composer arrow rule, `src/gui/quick-scroll.ts` adapts the DOM quick list and keeps the
+  picked row visible, `src/gui/selection.ts` is the desktop DOM selection guard and
   `src/gui/styles.ts` is its stylesheet.
 - `src/gui-model.ts` reads the session model and spoken-message count through the desktop
   client, `src/gui-session.ts` runs its deleted-session event stream and serial model refresh,
