@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import {
   askQuickPrompt,
   canClearThread,
+  deferUnlessDisposed,
   dialogMode,
   dialogPlaceholder,
   recallQuestion,
@@ -35,6 +36,31 @@ const mode = (changes: Partial<InteractionMode> = {}): InteractionMode => ({
   canRetry: false,
   canJump: false,
   ...changes,
+})
+
+describe("deferred dialog work", () => {
+  test("runs once when the dialog is still live", async () => {
+    const calls: string[] = []
+    deferUnlessDisposed(
+      () => false,
+      () => calls.push("run"),
+    )
+    expect(calls).toEqual([])
+    await Promise.resolve()
+    expect(calls).toEqual(["run"])
+  })
+
+  test("does nothing when disposal starts before the microtask runs", async () => {
+    let disposing = false
+    const calls: string[] = []
+    deferUnlessDisposed(
+      () => disposing,
+      () => calls.push("run"),
+    )
+    disposing = true
+    await Promise.resolve()
+    expect(calls).toEqual([])
+  })
 })
 
 describe("dialog mode", () => {

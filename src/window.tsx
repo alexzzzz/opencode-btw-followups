@@ -75,6 +75,7 @@ import {
   askQuickPrompt,
   createAnswerReveal,
   createDialogClearConfirm,
+  deferUnlessDisposed,
   dialogMode,
   dialogPlaceholder,
   recallQuestion,
@@ -626,11 +627,13 @@ export function ThreadDialog(props: {
   })
 
   onMount(() =>
-    queueMicrotask(() => {
-      if (disposing) return
-      field?.focus()
-      if (props.state().draft) field?.setText(props.state().draft)
-    }),
+    deferUnlessDisposed(
+      () => disposing,
+      () => {
+        field?.focus()
+        if (props.state().draft) field?.setText(props.state().draft)
+      },
+    ),
   )
 
   onCleanup(() => {
@@ -647,6 +650,9 @@ export function ThreadDialog(props: {
           }
         : reading.view().place,
     )
+    field = undefined
+    scroller = undefined
+    held = undefined
   })
 
   const [typed, setTyped] = createSignal(false)
@@ -681,10 +687,13 @@ export function ThreadDialog(props: {
   onMount(() => {
     context.renderer.on("frame", hold)
     context.renderer.on("frame", noteTyped)
-    queueMicrotask(() => {
-      reading.entered(box())
-      sync()
-    })
+    deferUnlessDisposed(
+      () => disposing,
+      () => {
+        reading.entered(box())
+        sync()
+      },
+    )
   })
 
   onCleanup(() => {
@@ -700,10 +709,13 @@ export function ThreadDialog(props: {
       sync()
       return
     }
-    queueMicrotask(() => {
-      reading.onAnswer(count, box())
-      sync()
-    })
+    deferUnlessDisposed(
+      () => disposing,
+      () => {
+        reading.onAnswer(count, box())
+        sync()
+      },
+    )
   })
 
   const [armed, setArmed] = createSignal(false)
@@ -949,6 +961,7 @@ export function ThreadDialog(props: {
         setWidth(element.width)
       }}
       onSizeChange={() => {
+        if (disposing) return
         setWidth(panel?.width ?? 0)
       }}
       flexDirection="column"

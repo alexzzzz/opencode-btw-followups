@@ -79,6 +79,16 @@ export const dialogPlaceholder = (state: SideState): string =>
       ? "ask to resume the queue"
       : "ask a side question"
 
+export const deferUnlessDisposed = (
+  disposing: () => boolean,
+  run: () => void,
+): void => {
+  queueMicrotask(() => {
+    if (disposing()) return
+    run()
+  })
+}
+
 export const retryAvailable = (state: SideState, mode: InteractionMode): boolean =>
   Boolean(state.failure?.question) && retryQuestion(mode)
 
