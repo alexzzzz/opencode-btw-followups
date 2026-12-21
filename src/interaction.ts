@@ -358,7 +358,7 @@ const separated = (tier: readonly Hint[]): readonly Hint[] =>
     index === tier.length - 1 ? rest : rest + SEPARATOR,
   ])
 
-const widthOf = (tier: readonly Hint[]) =>
+export const hintWidth = (tier: readonly Hint[]) =>
   tier.reduce((width, [key, rest]) => width + key.length + rest.length, 0)
 
 export const hints = (mode: InteractionMode, room: number): readonly Hint[] => {
@@ -370,6 +370,6 @@ export const hints = (mode: InteractionMode, room: number): readonly Hint[] => {
         .filter((def): def is HintOf => def !== undefined && def.live(mode))
         .map((def): Hint => [def.label, def.rest]),
     )
-    .find((candidate) => widthOf(separated(candidate)) <= room)
+    .find((candidate) => hintWidth(separated(candidate)) <= room)
   return tier === undefined ? [] : separated(tier)
 }
