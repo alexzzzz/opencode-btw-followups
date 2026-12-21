@@ -4,12 +4,14 @@ import {
   canClearThread,
   dialogMode,
   dialogPlaceholder,
+  recallQuestion,
   retryAvailable,
   retryFailedQuestion,
   selectionActive,
   submitQuestion,
   unmodifiedDeleteKey,
 } from "../src/dialog.ts"
+import type { Browse, Recall } from "../src/history.ts"
 import type { InteractionMode } from "../src/interaction.ts"
 import type { ReadingView } from "../src/reading.ts"
 import { EMPTY, type SideState } from "../src/state.ts"
@@ -231,5 +233,98 @@ describe("question action flows", () => {
       "scrollToEnd",
       "retry",
     ])
+  })
+})
+
+describe("recall flow", () => {
+  const move = (changes: Partial<Recall> = {}): Recall => ({
+    browse: { index: 2, draft: "half a thought", recalledText: "third" },
+    text: "third",
+    cursor: 0,
+    ...changes,
+  })
+
+  const recorder = (changes: { readonly armed?: () => void } = {}) => {
+    const calls: string[] = []
+    const flow = {
+      disarm: () => {
+        calls.push("disarm")
+        changes.armed?.()
+      },
+      setBrowse: (browse: Browse) => calls.push(`browse:${JSON.stringify(browse)}`),
+      setText: (text: string) => calls.push(`text:${text}`),
+      setCursor: (cursor: number) => calls.push(`cursor:${cursor}`),
+      setTyped: (typed: boolean) => calls.push(`typed:${typed}`),
+    }
+    return { calls, flow }
+  }
+
+  test("a non-empty recall disarms before updating the field and preserves browse, cursor and typed state", () => {
+    let armed = true
+    const { calls, flow } = recorder({ armed: () => (armed = false) })
+    expect(recallQuestion(move(), flow)).toBe(true)
+    expect(armed).toBe(false)
+    expect(calls).toEqual([
+      "disarm",
+      'browse:{"index":2,"draft":"half a thought","recalledText":"third"}',
+      "text:third",
+      "cursor:0",
+      "typed:true",
+    ])
+  })
+
+  test("recalling back to an empty draft changes no warning and clears typed state", () => {
+    let armed = true
+    const { calls, flow } = recorder({ armed: () => (armed = false) })
+    expect(recallQuestion(move(), flow)).toBe(true)
+    expect(armed).toBe(false)
+    calls.length = 0
+    expect(
+      recallQuestion(
+        {
+          browse: { index: null, draft: "half a thought", recalledText: "" },
+          text: "",
+          cursor: 12,
+        },
+        flow,
+      ),
+    ).toBe(true)
+    expect(armed).toBe(false)
+    expect(calls).toEqual([
+      'browse:{"index":null,"draft":"half a thought","recalledText":""}',
+      "text:",
+      "cursor:12",
+      "typed:false",
+    ])
+  })
+
+  test("an empty recall leaves an armed warning untouched", () => {
+    let armed = true
+    const { calls, flow } = recorder({ armed: () => (armed = false) })
+    expect(
+      recallQuestion(
+        {
+          browse: { index: null, draft: "", recalledText: "" },
+          text: "",
+          cursor: 0,
+        },
+        flow,
+      ),
+    ).toBe(true)
+    expect(armed).toBe(true)
+    expect(calls).toEqual([
+      'browse:{"index":null,"draft":"","recalledText":""}',
+      "text:",
+      "cursor:0",
+      "typed:false",
+    ])
+  })
+
+  test("a recall flow with no move reports false and touches nothing", () => {
+    let armed = true
+    const { calls, flow } = recorder({ armed: () => (armed = false) })
+    expect(recallQuestion(undefined, flow)).toBe(false)
+    expect(armed).toBe(true)
+    expect(calls).toEqual([])
   })
 })
