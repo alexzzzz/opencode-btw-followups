@@ -16,6 +16,7 @@ import {
   createDialogClearConfirm,
   dialogMode,
   dialogPlaceholder,
+  recallQuestion,
   retryAvailable,
   retryFailedQuestion,
   submitQuestion,
@@ -267,12 +268,15 @@ export function ThreadDialog(props: ThreadDialogProps) {
       element.value,
       element.selectionStart,
     )
-    if (!move) return false
-    setBrowse(move.browse)
-    element.value = move.text
-    element.setSelectionRange(move.cursor, move.cursor)
-    setTyped(move.text.length > 0)
-    return true
+    return recallQuestion(move, {
+      disarm: clearing.disarm,
+      setBrowse,
+      setText: (text) => {
+        element.value = text
+      },
+      setCursor: (cursor) => element.setSelectionRange(cursor, cursor),
+      setTyped,
+    })
   }
 
   function askQuick(question: string) {
