@@ -1062,9 +1062,15 @@ The desktop app loads a plugin's GUI as a prebuilt CommonJS bundle. The package 
 `./gui-experimental` (`dist/gui-experimental.cjs`), and a local plugin directory without
 `exports` is read from `gui-experimental.cjs` at its root, as `@opencode/plugin/host` resolves
 both forms. The host assigns the server plugin's id, so the GUI bundle declares no id of its own.
-`scripts/deploy.mjs` copies the built bundle beside the terminal sources in the config plugin
-directory, and `bun run deploy` runs the build first so that copy is current. A directory plugin
-without the bundle still runs in the terminal and simply has no GUI half.
+`scripts/deploy.mjs` builds the current bundle from the GUI sources into a temporary directory and
+copies it beside the terminal sources in the config plugin directory, and `bun run deploy` runs the
+package build first. `planDeploy` in the same script is the pure comparison over source, built bundle
+and target snapshots; `deploy:check` builds the expected bundle in a temporary directory and compares
+it with the target without writing to the target. An installed bundle with no expected build counts as
+outdated, so a stale desktop bundle cannot pass. A directory plugin without the bundle still runs in
+the terminal and simply has no GUI half. `test/deploy.test.ts` covers a current copy, stale terminal
+sources, a desktop source change changing the expected bundle, a stale orphan GUI bundle, an
+untouched target on check, and deploy replacing a stale bundle.
 
 The GUI entry is `src/gui/index.tsx`, a `Plugin.define({ setup })` from `@opencode/plugin/gui`.
 The window setup runs once per desktop window and keeps its own threads in memory, keyed by
@@ -1250,7 +1256,8 @@ The packaging is verified by `bun run release:smoke`. The command packs a clean 
 installs the tarball into empty minimum and current host projects, and imports each entrypoint in a
 plain Bun process. It also verifies dependency resolution and canonical config deployment against
 the real host binaries. `test/package.test.ts` keeps the standalone `npm pack` build gate small, and
-`test/deploy.test.ts` holds the host-reported target and XDG behavior.
+`test/deploy.test.ts` holds the host-reported target, XDG behavior and build-backed deployment
+freshness.
 
 The TUI half is verified by hand: rendering, scrolling, the composer, the spinner, the quick list
 and its wrap and scroll behavior, a quick question asked by a click, a click on a completed answer
