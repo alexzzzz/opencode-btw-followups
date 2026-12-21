@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { readFile, rm } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { buildGui } from "../scripts/build.mjs"
+import { planDeploy } from "../scripts/deploy.mjs"
 import {
   environment,
   fixture as makeFixture,
@@ -37,6 +40,33 @@ async function expectDeployed(target: string) {
   )
 }
 
+async function expectedGui(sourceRoot = root) {
+  const directory = await mkdtemp(join(tmpdir(), "btw-expected-gui-"))
+  try {
+    const outfile = join(directory, "gui-experimental.cjs")
+    await buildGui({ outfile, sourceRoot, logLevel: "silent" })
+    return await readFile(outfile, "utf8")
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+async function sourceSnapshot() {
+  const source: Record<string, string> = {}
+  for (const name of (await readdir(join(root, "src"))).filter((name) => /\.tsx?$/.test(name)).sort()) {
+    source[name] = await readFile(join(root, "src", name), "utf8")
+  }
+  return source
+}
+
+async function targetSnapshot(target: string) {
+  const snapshot: Record<string, string> = {}
+  for (const name of (await readdir(target).catch(() => [])).sort()) {
+    snapshot[name] = await readFile(join(target, name), "utf8")
+  }
+  return snapshot
+}
+
 describe("deploy config discovery", () => {
   test("the host-reported directory wins over XDG_CONFIG_HOME for deploy and deploy:check", async () => {
     const paths = await fixture()
@@ -55,7 +85,7 @@ describe("deploy config discovery", () => {
     const after = deploy(env, "--check")
     expect(after.status).toBe(0)
     expect(after.stdout).toContain(reported)
-  })
+  }, 30000)
 
   test("XDG_CONFIG_HOME selects the OpenCode directory when the host reports it", async () => {
     const paths = await fixture()
@@ -65,7 +95,7 @@ describe("deploy config discovery", () => {
     expect(deploy(env).status).toBe(0)
     await expectDeployed(join(xdg, "opencode", "plugins", "btw-followups"))
     expect(deploy(env, "--check").status).toBe(0)
-  })
+  }, 30000)
 
   test("an unset XDG_CONFIG_HOME uses the home config directory", async () => {
     const paths = await fixture()
@@ -74,7 +104,7 @@ describe("deploy config discovery", () => {
     expect(deploy(env).status).toBe(0)
     await expectDeployed(join(paths.home, ".config", "opencode", "plugins", "btw-followups"))
     expect(deploy(env, "--check").status).toBe(0)
-  })
+  }, 30000)
 
   test("OPENCODE_CONFIG_DIR selects the target when opencode is missing from PATH for deploy and deploy:check", async () => {
     const paths = await fixture(false)
@@ -94,5 +124,134 @@ describe("deploy config discovery", () => {
     const after = deploy(env, "--check")
     expect(after.status).toBe(0)
     expect(after.stdout).toContain(configured)
+  }, 30000)
+})
+
+describe("deploy freshness", () => {
+  test("planDeploy reports a current copy as up to date with no writes", () => {
+    const source = { "index.ts": "export const index = true\n", "tui.tsx": "export const tui = true\n" }
+    const target = { ...source, "gui-experimental.cjs": "current bundle" }
+    const plan = planDeploy({ source, built: "current bundle", target })
+
+    expect(plan.outdated).toBe(0)
+    expect(plan.missing).toEqual([])
+    expect(plan.stale).toEqual([])
+    expect(plan.gui.state).toBe("same")
+    expect(plan.writes).toEqual({ files: [], gui: null, removeGui: null })
   })
+
+  test("planDeploy treats an installed GUI bundle with no current build as outdated", () => {
+    const source = { "index.ts": "export const index = true\n" }
+    const target = { ...source, "gui-experimental.cjs": "stale bundle" }
+    const plan = planDeploy({ source, built: undefined, target })
+
+    expect(plan.outdated).toBe(1)
+    expect(plan.gui.state).toBe("orphan")
+    expect(plan.guiOutdated).toBe(1)
+    expect(plan.writes.removeGui).toBe("gui-experimental.cjs")
+  })
+
+  test("deploy:check passes after deploy with the current sources and GUI bundle", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+    const target = join(configured, "plugins", "btw-followups")
+
+    expect(deploy(env).status).toBe(0)
+    expect(await readFile(join(target, "gui-experimental.cjs"), "utf8")).toBe(await expectedGui())
+    const check = deploy(env, "--check")
+    expect(check.status).toBe(0)
+    expect(check.stdout).toContain(target)
+  }, 30000)
+
+  test("deploy:check fails when a terminal source in the target is stale", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+    const target = join(configured, "plugins", "btw-followups")
+
+    expect(deploy(env).status).toBe(0)
+    await writeFile(join(target, "index.ts"), "export const stale = true\n")
+    const check = deploy(env, "--check")
+    expect(check.status).toBe(1)
+    expect(check.stdout).toContain("changed  index.ts")
+  }, 30000)
+
+  test("a desktop source change produces a different expected bundle and fails the plan", async () => {
+    const paths = await fixture(false)
+    const firstSource = join(paths.root, "source-a")
+    const secondSource = join(paths.root, "source-b")
+    await mkdir(firstSource, { recursive: true })
+    await mkdir(secondSource, { recursive: true })
+    await cp(join(root, "src"), join(firstSource, "src"), { recursive: true, force: true })
+    await cp(join(root, "src"), join(secondSource, "src"), { recursive: true, force: true })
+    const entry = join(secondSource, "src", "gui", "index.tsx")
+    const original = await readFile(entry, "utf8")
+    expect(original).toContain("Copied the side thread")
+    await writeFile(entry, original.replace("Copied the side thread", "Copied the side thread (changed)"))
+    const previousBundle = await expectedGui(firstSource)
+    const nextBundle = await expectedGui(secondSource)
+    expect(nextBundle).not.toBe(previousBundle)
+
+    const source = await sourceSnapshot()
+    const plan = planDeploy({
+      source,
+      built: nextBundle,
+      target: { ...source, "gui-experimental.cjs": previousBundle },
+    })
+    expect(plan.outdated).toBe(1)
+    expect(plan.gui.state).toBe("changed")
+    expect(plan.writes.gui).toEqual({ name: "gui-experimental.cjs", content: nextBundle })
+  }, 30000)
+
+  test("deploy:check fails when the installed GUI bundle is stale", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+    const target = join(configured, "plugins", "btw-followups")
+
+    expect(deploy(env).status).toBe(0)
+    await writeFile(join(target, "gui-experimental.cjs"), "stale bundle")
+    const check = deploy(env, "--check")
+    expect(check.status).toBe(1)
+    expect(check.stdout).toContain("changed  gui-experimental.cjs")
+  }, 30000)
+
+  test("deploy:check does not modify the target or create a missing target", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+    const target = join(configured, "plugins", "btw-followups")
+
+    expect(deploy(env).status).toBe(0)
+    await writeFile(join(target, "index.ts"), "export const stale = true\n")
+    await writeFile(join(target, "gui-experimental.cjs"), "stale bundle")
+    const before = await targetSnapshot(target)
+    const check = deploy(env, "--check")
+    expect(check.status).toBe(1)
+    expect(await targetSnapshot(target)).toEqual(before)
+
+    const missing = join(paths.root, "missing-config")
+    const missingEnv = environment(paths, { OPENCODE_CONFIG_DIR: missing })
+    const missingCheck = deploy(missingEnv, "--check")
+    expect(missingCheck.status).toBe(1)
+    expect(existsSync(missing)).toBe(false)
+  }, 30000)
+
+  test("normal deploy copies the current GUI bundle over a stale one", async () => {
+    const paths = await fixture(false)
+    const configured = join(paths.root, "configured-config")
+    const env = environment(paths, { OPENCODE_CONFIG_DIR: configured })
+    const target = join(configured, "plugins", "btw-followups")
+
+    expect(deploy(env).status).toBe(0)
+    const current = await expectedGui()
+    await writeFile(join(target, "gui-experimental.cjs"), "stale bundle")
+    await writeFile(join(target, "index.ts"), "export const stale = true\n")
+
+    expect(deploy(env).status).toBe(0)
+    expect(await readFile(join(target, "gui-experimental.cjs"), "utf8")).toBe(current)
+    await expectDeployed(target)
+    expect(deploy(env, "--check").status).toBe(0)
+  }, 30000)
 })

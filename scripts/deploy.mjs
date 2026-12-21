@@ -4,23 +4,24 @@
 // The running TUI loads this plugin from `<config>/plugins/btw-followups` rather
 // than from the repository: the directory is discovered by name, and the host
 // reloads the modules when a file changes. The desktop app loads a CommonJS
-// bundle from the same directory, so a built `dist/gui-experimental.cjs` is
-// copied beside the sources as `gui-experimental.cjs`. A change that is not
-// copied there is a change the window never sees, and a target left behind runs
-// the old code without saying so. `--check` compares without writing, for the
-// times the question is only whether the window is running what the tree holds.
+// bundle from the same directory, so the current GUI bundle is built from the
+// sources into a temporary directory and copied beside the sources as
+// `gui-experimental.cjs`. A change that is not copied there is a change the
+// window never sees, and a target left behind runs the old code without saying
+// so. `--check` builds the expected bundle in a temporary directory and compares
+// without writing to the target, for the times the question is only whether the
+// window is running what the tree holds. An installed bundle with no current
+// expected bundle is outdated: the check fails, and deploy removes it.
 
-import { existsSync } from "node:fs"
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises"
-import { extname, join } from "node:path"
+import { mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { extname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { buildGui } from "./build.mjs"
 import { configDir } from "./config-dir.mjs"
 
-const check = process.argv.includes("--check")
-
 const root = fileURLToPath(new URL("..", import.meta.url))
-const source = join(root, "src")
-const target = join(await configDir(), "plugins", "btw-followups")
+const guiName = "gui-experimental.cjs"
 
 const copies = (name) => [".ts", ".tsx"].includes(extname(name))
 
@@ -32,85 +33,160 @@ const read = async (path) => {
   }
 }
 
-const names = (await readdir(source)).filter(copies).sort()
-const wanted = new Set(names)
+export function planDeploy({ source = {}, built, target = {} }) {
+  const names = Object.keys(source).filter(copies).sort()
+  const wanted = new Set(names)
+  const missing = []
+  const stale = []
+  const same = []
 
-const stale = []
-const missing = []
-const same = []
-
-for (const name of names) {
-  const before = await read(join(target, name))
-  const after = await read(join(source, name))
-  if (before === undefined) missing.push(name)
-  else if (before !== after) stale.push(name)
-  else same.push(name)
-}
-
-const extraFiles = (await readdir(target).catch(() => []))
-  .filter((name) => copies(name) && !wanted.has(name))
-  .sort()
-
-const guiName = "gui-experimental.cjs"
-const guiSource = join(root, "dist", guiName)
-const guiTarget = join(target, guiName)
-const hasGui = existsSync(guiSource)
-const guiReport = []
-let guiOutdated = 0
-
-if (hasGui) {
-  const before = await read(guiTarget)
-  const after = await read(guiSource)
-  if (before === undefined) {
-    guiReport.push(`new      ${guiName}`)
-    guiOutdated += 1
-  } else if (before !== after) {
-    guiReport.push(`changed  ${guiName}`)
-    guiOutdated += 1
-  } else {
-    guiReport.push(`same     ${guiName}`)
+  for (const name of names) {
+    const before = target[name]
+    const after = source[name]
+    if (before === undefined) missing.push(name)
+    else if (before !== after) stale.push(name)
+    else same.push(name)
   }
-} else if (existsSync(guiTarget)) {
-  guiReport.push(`extra    ${guiName} (dist/gui-experimental.cjs is not built)`)
+
+  const extra = Object.keys(target)
+    .filter((name) => copies(name) && !wanted.has(name))
+    .sort()
+
+  const guiTarget = target[guiName]
+  const hasBuilt = built !== undefined && built !== null
+  let guiState = "absent"
+  let guiLine
+  let guiOutdated = 0
+  let removeGui = null
+
+  if (hasBuilt) {
+    if (guiTarget === undefined) {
+      guiState = "new"
+      guiLine = `new      ${guiName}`
+      guiOutdated = 1
+    } else if (guiTarget !== built) {
+      guiState = "changed"
+      guiLine = `changed  ${guiName}`
+      guiOutdated = 1
+    } else {
+      guiState = "same"
+      guiLine = `same     ${guiName}`
+    }
+  } else if (guiTarget !== undefined) {
+    guiState = "orphan"
+    guiLine = `extra    ${guiName} (no current build)`
+    guiOutdated = 1
+    removeGui = guiName
+  }
+
+  const report = [
+    ...missing.map((name) => `new      ${name}`),
+    ...stale.map((name) => `changed  ${name}`),
+    ...same.map((name) => `same     ${name}`),
+    ...extra.map((name) => `extra    ${name} (not in src)`),
+    ...(guiLine ? [guiLine] : []),
+  ]
+  const outdated = missing.length + stale.length + guiOutdated
+  const total = names.length + (hasBuilt || guiTarget !== undefined ? 1 : 0)
+  const guiWrite = hasBuilt && guiOutdated > 0 ? { name: guiName, content: built } : null
+
+  return {
+    names,
+    missing,
+    stale,
+    same,
+    extra,
+    gui: { name: guiName, state: guiState, line: guiLine ?? null },
+    guiOutdated,
+    outdated,
+    total,
+    report,
+    writes: {
+      files: [...missing, ...stale].map((name) => ({ name, content: source[name] })),
+      gui: guiWrite,
+      removeGui,
+    },
+  }
 }
 
-const report = [
-  ...missing.map((name) => `new      ${name}`),
-  ...stale.map((name) => `changed  ${name}`),
-  ...same.map((name) => `same     ${name}`),
-  ...extraFiles.map((name) => `extra    ${name} (not in src)`),
-  ...guiReport,
-]
+async function snapshotSource(sourceDir) {
+  const snapshot = {}
+  const names = (await readdir(sourceDir).catch(() => [])).filter(copies).sort()
+  for (const name of names) {
+    const content = await read(join(sourceDir, name))
+    if (content !== undefined) snapshot[name] = content
+  }
+  return snapshot
+}
 
-if (report.length > 0) console.log(report.join("\n"))
+async function snapshotTarget(targetDir) {
+  const snapshot = {}
+  const names = await readdir(targetDir).catch(() => [])
+  for (const name of names) {
+    if (!copies(name) && name !== guiName) continue
+    const content = await read(join(targetDir, name))
+    if (content !== undefined) snapshot[name] = content
+  }
+  return snapshot
+}
 
-const outdated = missing.length + stale.length + guiOutdated
+async function currentGui() {
+  const temporary = await mkdtemp(join(tmpdir(), "btw-deploy-"))
+  try {
+    const outfile = join(temporary, guiName)
+    await buildGui({ outfile, logLevel: "silent" })
+    return await readFile(outfile, "utf8")
+  } finally {
+    await rm(temporary, { recursive: true, force: true })
+  }
+}
 
-if (check) {
+async function main() {
+  const check = process.argv.includes("--check")
+  const source = join(root, "src")
+  const target = join(await configDir(), "plugins", "btw-followups")
+  const built = await currentGui()
+  const plan = planDeploy({
+    source: await snapshotSource(source),
+    built,
+    target: await snapshotTarget(target),
+  })
+
+  if (plan.report.length > 0) console.log(plan.report.join("\n"))
+
+  if (check) {
+    console.log(
+      plan.outdated === 0
+        ? `\n${target} holds every source in src/ and the built GUI bundle.`
+        : `\n${plan.outdated} of ${plan.total} sources in ${target} are behind. Run bun run deploy.`,
+    )
+    process.exit(plan.outdated === 0 ? 0 : 1)
+  }
+
+  if (plan.outdated > 0) {
+    await mkdir(target, { recursive: true })
+    for (const write of plan.writes.files) {
+      await writeFile(join(target, write.name), write.content)
+    }
+    if (plan.writes.gui) {
+      await writeFile(join(target, plan.writes.gui.name), plan.writes.gui.content)
+    }
+    if (plan.writes.removeGui) {
+      await unlink(join(target, plan.writes.removeGui)).catch(() => {})
+    }
+  }
+
   console.log(
-    outdated === 0
+    plan.outdated === 0
       ? `\n${target} holds every source in src/ and the built GUI bundle.`
-      : `\n${outdated} of ${names.length + (hasGui ? 1 : 0)} sources in ${target} are behind. Run bun run deploy.`,
+      : `\n${plan.outdated} of ${plan.total} sources copied to ${target}.`,
   )
-  process.exit(outdated === 0 ? 0 : 1)
-}
 
-if (outdated > 0) {
-  await mkdir(target, { recursive: true })
-  for (const name of [...missing, ...stale]) {
-    await writeFile(join(target, name), await readFile(join(source, name)))
-  }
-  if (hasGui && guiOutdated > 0) {
-    await writeFile(guiTarget, await readFile(guiSource))
+  if (plan.extra.length > 0) {
+    console.log(`Left ${plan.extra.length} files alone: ${plan.extra.join(", ")}.`)
   }
 }
 
-console.log(
-  outdated === 0
-    ? `\n${target} holds every source in src/ and the built GUI bundle.`
-    : `\n${outdated} of ${names.length + (hasGui ? 1 : 0)} sources copied to ${target}.`,
-)
-
-if (extraFiles.length > 0) {
-  console.log(`Left ${extraFiles.length} files alone: ${extraFiles.join(", ")}.`)
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  await main()
 }
