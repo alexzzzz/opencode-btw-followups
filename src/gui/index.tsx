@@ -2,7 +2,12 @@ import { createSignal } from "solid-js"
 import { Command, ComposerPill, Plugin, Style } from "@opencode/plugin/gui"
 import contract, { enabledOf } from "../contract.ts"
 import { threadCopy } from "../copy.ts"
-import { readSessionModel, readSpokenCount, type GuiMessageClient, type GuiModelClient } from "../gui-model.ts"
+import {
+  createSpokenCountTracker,
+  readSessionModel,
+  type GuiMessageClient,
+  type GuiModelClient,
+} from "../gui-model.ts"
 import { releasePlayback } from "../playback.ts"
 import {
   reasoningCanToggle,
@@ -23,6 +28,10 @@ export default Plugin.define({
     const [model, setModel] = createSignal<ReasoningModel | undefined>(undefined)
     const [modelName, setModelName] = createSignal<string | undefined>(undefined)
     const [spokenCounts, setSpokenCounts] = createSignal<ReadonlyMap<string, number>>(new Map())
+    const spokenTracker = createSpokenCountTracker(
+      context.client as unknown as GuiMessageClient,
+      (counts) => setSpokenCounts(counts),
+    )
 
     const reasoningRpc = context.client.rpc(contract)
     const reasoningSettings = createReasoningSettings({
@@ -38,22 +47,7 @@ export default Plugin.define({
     let dialogHandle: ReturnType<typeof context.dialogs.open> | undefined
     let dialogToken = 0
     let modelRequest = 0
-    const spokenRequests = new Map<string, number>()
     const skipRemember = new Set<number>()
-
-    async function refreshSpoken(sessionID: string) {
-      const seq = (spokenRequests.get(sessionID) ?? 0) + 1
-      spokenRequests.set(sessionID, seq)
-      const count = await readSpokenCount(context.client as unknown as GuiMessageClient, sessionID)
-      if (seq !== spokenRequests.get(sessionID)) return
-      if (count === undefined) return
-      setSpokenCounts((before) => {
-        if (before.get(sessionID) === count) return before
-        const next = new Map(before)
-        next.set(sessionID, count)
-        return next
-      })
-    }
 
     async function refreshModel(sessionID: string) {
       const seq = ++modelRequest
@@ -116,6 +110,7 @@ export default Plugin.define({
               skipRemember.add(dialogToken)
               lowerWindow()
             }
+            spokenTracker.forget(sessionID)
             for (const handler of [...deleteHandlers]) handler(sessionID)
           }
         } catch {}
@@ -128,7 +123,7 @@ export default Plugin.define({
       async generate(sessionID, prompt, signal) {
         await reasoningSettings.prepare()
         const result = await context.client.session.generate({ sessionID, prompt }, { signal })
-        await refreshSpoken(sessionID)
+        if (sides().has(sessionID)) await spokenTracker.refresh(sessionID)
         return result
       },
       onDeleted(handler) {
@@ -220,7 +215,7 @@ export default Plugin.define({
       dialogHandle = handle
       setWindowSession(sessionID)
       void refreshModel(sessionID)
-      void refreshSpoken(sessionID)
+      void spokenTracker.refresh(sessionID)
       if (view(sessionID).pending.length > 0) thread.send(sessionID)
       if (question?.trim()) ask(sessionID, question)
     }
