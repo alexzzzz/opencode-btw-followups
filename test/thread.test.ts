@@ -29,6 +29,7 @@ type Harness = {
   readonly thread: SessionThread
   readonly view: (sessionID: string) => SideState
   readonly published: () => Sides
+  readonly publishCount: () => number
   readonly calls: () => readonly GenerateCall[]
   readonly raised: () => readonly string[]
   readonly released: () => readonly string[]
@@ -43,6 +44,7 @@ type Harness = {
 
 const harness = (): Harness => {
   let published: Sides = new Map()
+  let publishes = 0
   const waiting: Deferred<{ text: string }>[] = []
   const calls: GenerateCall[] = []
   const raised: string[] = []
@@ -77,6 +79,7 @@ const harness = (): Harness => {
     },
     publish(next) {
       published = next
+      publishes++
     },
   })
 
@@ -88,6 +91,7 @@ const harness = (): Harness => {
     thread,
     view: (sessionID) => stateOf(published, sessionID),
     published: () => published,
+    publishCount: () => publishes,
     calls: () => calls,
     raised: () => raised,
     released: () => released,
@@ -429,6 +433,73 @@ describe("clearing the thread", () => {
 
     await h.answer("answer one")
     expect(h.view(a).turns.map((item) => item.turn.question)).toEqual(["first"])
+  })
+})
+
+describe("remembering the draft and reading place", () => {
+  const place = { top: 4, height: 10, scrollHeight: 40 }
+
+  test("closing an unused fresh session adds no entry and no publish", () => {
+    const h = harness()
+    h.thread.remember(a, "", undefined)
+
+    expect(h.published().has(a)).toBe(false)
+    expect(h.publishCount()).toBe(0)
+  })
+
+  test("a non-empty draft in a fresh session creates an entry", () => {
+    const h = harness()
+    h.thread.remember(a, "half a thought", undefined)
+
+    expect(h.published().has(a)).toBe(true)
+    expect(h.view(a).draft).toBe("half a thought")
+  })
+
+  test("a fresh session with an empty draft keeps no reading place entry", () => {
+    const h = harness()
+    h.thread.remember(a, "", place)
+
+    expect(h.published().has(a)).toBe(false)
+    expect(h.publishCount()).toBe(0)
+  })
+
+  test("an existing thread still updates the draft and reading place", () => {
+    const h = harness()
+    h.thread.remember(a, "first draft", undefined)
+    h.thread.remember(a, "second draft", place)
+
+    expect(h.view(a).draft).toBe("second draft")
+    expect(h.view(a).place).toEqual(place)
+  })
+
+  test("a zero-turn failed and pending session keeps its saved reading place", async () => {
+    const h = harness()
+    h.thread.ask(a, "first")
+    h.thread.ask(a, "second")
+    await h.reject(new Error("model went away"))
+
+    h.thread.remember(a, "", place)
+
+    const state = h.view(a)
+    expect(state.place).toEqual(place)
+    expect(state.failure?.question).toBe("first")
+    expect(state.pending).toEqual(["first", "second"])
+    expect(state.paused).toBe(true)
+  })
+
+  test("identical draft and reading place publish no redundant update", () => {
+    const h = harness()
+    h.thread.remember(a, "settled", place)
+    const published = h.publishCount()
+
+    h.thread.remember(a, "settled", { ...place })
+    expect(h.publishCount()).toBe(published)
+
+    h.thread.remember(a, "changed", { ...place })
+    expect(h.publishCount()).toBe(published + 1)
+
+    h.thread.remember(a, "changed", { top: 5, height: 10, scrollHeight: 40 })
+    expect(h.publishCount()).toBe(published + 2)
   })
 })
 
