@@ -3,6 +3,7 @@ import {
   bindings,
   canClearThread,
   footerMode,
+  hintWidth,
   hints,
   opensFromSession,
   retryQuestion,
@@ -345,6 +346,38 @@ describe("the hint table", () => {
   test("a panel too narrow for a hint draws none", () => {
     expect(keyNames(IDLE, { panelWidth: 20, copy: "nothing to copy" })).toEqual([])
     expect(keyNames(IDLE, { panelWidth: 0 })).toEqual([])
+  })
+
+  test("the shared hint width sums key and rest lengths of a tier", () => {
+    expect(hintWidth([])).toBe(0)
+    expect(hintWidth([["delete", " clear thread"]])).toBe(19)
+    expect(
+      hintWidth([
+        ["ctrl+home/end", " jump · "],
+        ["delete", " clear thread"],
+      ]),
+    ).toBe(13 + 8 + 6 + 13)
+  })
+
+  test("the shared hint width matches the separated tier the table picks", () => {
+    expect(hintWidth(hints(IDLE, 200))).toBe(90)
+    expect(hintWidth(hints(IDLE, 63))).toBe(12 + 11 + 13 + 8 + 6 + 13)
+  })
+
+  test("the footer row fit decision agrees with the shared hint width at the boundary", () => {
+    const copy = "copy thread"
+    const labels = 2 * FOOTER_PAD + copy.length + FOOTER_GAP
+    const wide = hints(IDLE, 200)
+    const exact = labels + FOOTER_GAP + hintWidth(wide)
+    expect(footerRow(IDLE, exact, copy, "").hints).toEqual(wide)
+    expect(hintWidth(footerRow(IDLE, exact - 1, copy, "").hints)).toBeLessThan(hintWidth(wide))
+    const narrow = footerRow(IDLE, exact - 1, copy, "").hints
+    expect(hintWidth(narrow)).toBe(12 + 11 + 13 + 8 + 6 + 13)
+    const narrowExact = labels + FOOTER_GAP + hintWidth(narrow)
+    expect(footerRow(IDLE, narrowExact, copy, "").hints).toEqual(narrow)
+    expect(hintWidth(footerRow(IDLE, narrowExact - 1, copy, "").hints)).toBeLessThan(
+      hintWidth(narrow),
+    )
   })
 
   test("the tiers drop from the tail: clear, then jump, then list", () => {
