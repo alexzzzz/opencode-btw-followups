@@ -116,6 +116,7 @@ export const nextChoice = (chosen: number, step: number, count: number) =>
 
 export type QuickKeyEvent = {
   readonly key: string
+  readonly isComposing?: boolean | undefined
   readonly shiftKey?: boolean | undefined
   readonly ctrlKey?: boolean | undefined
   readonly altKey?: boolean | undefined
@@ -135,6 +136,7 @@ export const quickListDecision = (
   chosen: number,
   prompts: readonly string[],
 ): QuickDecision | undefined => {
+  if (event.isComposing === true) return undefined
   if (event.key === "Escape") return { action: "close" }
   if (event.key === "ArrowUp" && !ctrlLike(event)) return { action: "move", step: -1 }
   if (event.key === "ArrowDown" && !ctrlLike(event)) return { action: "move", step: 1 }

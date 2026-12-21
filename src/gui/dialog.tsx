@@ -19,6 +19,7 @@ import {
   retryAvailable,
   retryFailedQuestion,
   submitQuestion,
+  unmodifiedDeleteKey,
 } from "../dialog.ts"
 import { belowLabel, copyLabel, countLabel } from "../footer.ts"
 import { reasoningLabel } from "../header.ts"
@@ -30,7 +31,12 @@ import {
   quickListDecision,
   quickMarker,
 } from "../quick.ts"
-import { createReading, sameReadingView, type Scrollbox } from "../reading.ts"
+import {
+  createReading,
+  followDecision,
+  sameReadingView,
+  type Scrollbox,
+} from "../reading.ts"
 import { type ReasoningState } from "../reasoning.ts"
 import { gapBelow, movedSinceLast, type Failure, type Reading, type SideState } from "../state.ts"
 
@@ -94,17 +100,23 @@ export function ThreadDialog(props: ThreadDialogProps) {
   let held: HTMLDivElement | undefined
   let disposing = false
   let frame = 0
+  let started = false
   let suppressScroll = false
-  let manualScroll = false
   let sticky = true
+  let following = false
+  let lastHeight = 0
+  let resizeObserver: ResizeObserver | undefined
 
   const reading = createReading(props.state().place, props.state().turns.length)
   const [readingView, setReadingView] = createSignal(reading.view(), { equals: sameReadingView })
   const sync = () => setReadingView(reading.view())
 
   const scrollBoxTo = (element: HTMLDivElement, top: number) => {
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight)
+    const target = Math.max(0, Math.min(maxScrollTop, Math.round(top)))
+    if (Math.round(element.scrollTop) === target) return
     suppressScroll = true
-    element.scrollTop = top
+    element.scrollTop = target
     requestAnimationFrame(() => {
       suppressScroll = false
     })
@@ -191,33 +203,58 @@ export function ThreadDialog(props: ThreadDialogProps) {
   function scrollToEnd() {
     const element = scroller
     if (!element) return
-    manualScroll = false
     sticky = true
     scrollBoxTo(element, element.scrollHeight)
     reading.onScroll(adapter, turnCount())
+    following = atEnd()
     sync()
+    scheduleFrame()
   }
 
   function onScroll() {
     if (suppressScroll) return
     const element = scroller
     if (!element) return
-    manualScroll = !atEnd()
-    sticky = !manualScroll
+    sticky = atEnd()
     reading.onScroll(adapter, turnCount())
+    following = atEnd()
     sync()
   }
 
+  function needsFrame() {
+    const view = reading.view()
+    return playingTurn() !== undefined || view.hold || view.place !== undefined
+  }
+
+  function scheduleFrame() {
+    if (disposing || !started || frame !== 0) return
+    frame = requestAnimationFrame(tickFrame)
+  }
+
   function tickFrame() {
+    frame = 0
     if (disposing) return
     const element = scroller
-    if (element) {
-      if (sticky && !manualScroll) scrollBoxTo(element, element.scrollHeight)
-      reading.onFrame(adapter, turnCount(), playingTurn(), heldConnected())
-      if (sticky && !manualScroll) scrollBoxTo(element, element.scrollHeight)
-      sync()
+    if (!element) return
+    const height = element.scrollHeight
+    const grew = height > lastHeight
+    lastHeight = height
+    const playing = playingTurn()
+    const view = reading.view()
+    if (
+      followDecision({
+        following,
+        grew,
+        hold: playing !== undefined && view.hold,
+        restore: view.place !== undefined,
+      })
+    ) {
+      scrollBoxTo(element, element.scrollHeight)
     }
-    frame = requestAnimationFrame(tickFrame)
+    reading.onFrame(adapter, turnCount(), playing, heldConnected())
+    following = atEnd()
+    sync()
+    if (needsFrame()) scheduleFrame()
   }
 
   function recall(direction: -1 | 1): boolean {
@@ -353,7 +390,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
       }
       return
     }
-    if (event.key === "Delete") {
+    if (unmodifiedDeleteKey(event)) {
       if (element.value.length > 0) return
       if (!canClearThread(mode())) return
       event.preventDefault()
@@ -362,6 +399,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   }
 
   function onRootKeyDown(event: KeyboardEvent) {
+    if (event.isComposing) return
     if (!event.ctrlKey || event.altKey || event.metaKey) return
     if (event.key === "ArrowUp") {
       event.preventDefault()
@@ -399,6 +437,7 @@ export function ThreadDialog(props: ThreadDialogProps) {
   createEffect(() => {
     if (!listed()) return
     const handler = (event: KeyboardEvent) => {
+      if (event.isComposing) return
       const decision = quickListDecision(event, chosen(), QUICK_PROMPTS)
       if (decision === undefined) return
       event.preventDefault()
@@ -415,27 +454,43 @@ export function ThreadDialog(props: ThreadDialogProps) {
   })
 
   createEffect(() => {
+    props.state()
+    scheduleFrame()
+  })
+
+  createEffect(() => {
     const count = turnCount()
     if (count === 0) {
       reading.onAnswer(count, box())
       sync()
+      scheduleFrame()
       return
     }
     queueMicrotask(() => {
       if (disposing) return
       reading.onAnswer(count, box())
       sync()
+      scheduleFrame()
     })
   })
 
   onMount(() => {
     frame = requestAnimationFrame(() => {
+      frame = 0
       if (disposing) return
       reading.entered(box())
-      manualScroll = !atEnd()
-      sticky = !manualScroll
+      sticky = atEnd()
+      following = atEnd()
+      lastHeight = scroller?.scrollHeight ?? 0
+      started = true
       sync()
-      frame = requestAnimationFrame(tickFrame)
+      if (typeof ResizeObserver === "function" && scroller) {
+        resizeObserver = new ResizeObserver(() => scheduleFrame())
+        resizeObserver.observe(scroller)
+        const inner = scroller.firstElementChild
+        if (inner) resizeObserver.observe(inner)
+      }
+      if (needsFrame()) scheduleFrame()
     })
     queueMicrotask(() => {
       if (disposing) return
@@ -450,6 +505,9 @@ export function ThreadDialog(props: ThreadDialogProps) {
   onCleanup(() => {
     disposing = true
     if (frame) cancelAnimationFrame(frame)
+    frame = 0
+    resizeObserver?.disconnect()
+    resizeObserver = undefined
     playback.stop()
     clearing.disarm()
     const draft = draftOnClose(browse(), field?.value ?? "")
