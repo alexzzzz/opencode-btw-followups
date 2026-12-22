@@ -420,12 +420,16 @@ describe("answer reveal wiring", () => {
 
     expect(reveal.answerText(0)).toBe("older answer")
     expect(reveal.answerText(1)).toBe("a")
+    expect(reveal.answerStreaming(0)).toBe(false)
+    expect(reveal.answerStreaming(1)).toBe(true)
     expect(clock.intervals).toEqual([16])
     expect(reveal.playingTurn()).toBe(newest.turn)
     expect(reveal.playback.revealing()).toBe(true)
 
     clock.tick()
     expect(reveal.answerText(1)).toBe("ab")
+    expect(reveal.answerStreaming(0)).toBe(false)
+    expect(reveal.answerStreaming(1)).toBe(true)
     clock.tick()
     expect(reveal.answerText(1)).toBe("abc")
     expect(reveal.answerText(0)).toBe("older answer")
@@ -438,10 +442,12 @@ describe("answer reveal wiring", () => {
 
     clock.tick()
     expect(reveal.answerText(1)).toBe("abcdef")
+    expect(reveal.answerStreaming(1)).toBe(false)
     expect(reveal.playback.revealing()).toBe(false)
     expect(reveal.playingTurn()).toBeUndefined()
     expect(clock.running()).toBe(false)
   })
+
 
   test("a played answer stays whole and reports no playing turn", () => {
     const clock = revealClock()

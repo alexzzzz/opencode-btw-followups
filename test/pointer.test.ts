@@ -61,6 +61,16 @@ describe("the text a click copies", () => {
     ).toBe("run bun test before the push")
   })
 
+  test("keeps a heading's words without its setext underline", () => {
+    expect(
+      copied({
+        type: "heading",
+        raw: "Setext heading\n==============",
+        text: "Setext heading\n==============",
+      }),
+    ).toBe("Setext heading")
+  })
+
   test("keeps a link's label and not its address", () => {
     const link: AnswerToken = {
       type: "link",
