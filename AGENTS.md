@@ -16,20 +16,26 @@ Run `bun run release:smoke` before a release. It starts with `bun run check`, th
 source archive, installs it against the minimum and current host sets, imports every entrypoint,
 and checks deployment against the real host binaries.
 
-Publish to the private registry `https://npm.bunny-kingsnake.ts.net/` with
-`bun run publish:registry`. `scripts/publish-registry.mjs` bumps the patch version when the
-current one is already published, runs `npm run check`, packs the tarball and uploads the
-tarball and packument metadata over SSH. When a step fails before the packument metadata is
-committed, it restores the manifest and removes the remote metadata temp file and the tarball
-temp and final files this run created, ignoring cleanup errors. The script exports its pure
-cleanup planner for `test/publish-registry.test.ts` and runs `main()` only when it is the entry
-point.
+Pushing `main` publishes to the private registry `https://npm.bunny-kingsnake.ts.net/`: the
+tracked `.githooks/pre-push` hook (enabled by `prepare`, or run `git config core.hooksPath
+.githooks` once) refuses uncommitted tracked changes and runs `scripts/publish-registry.mjs`.
+If the local version is unpublished, the package publishes and the push continues. If it is
+already published, the script bumps the patch version, the hook commits `chore: release
+<version>`, and the push stops; run `git push` again to send the release commit. Other
+branches, tags, and up-to-date pushes skip publishing. To publish without pushing `main`, run
+`bun run publish:registry` manually, commit the bumped manifest, and push with
+`git push --no-verify`. `scripts/publish-registry.mjs` runs `npm run check`, packs the tarball
+and uploads the tarball and packument metadata over SSH. When a step fails before the
+packument metadata is committed, it restores the manifest and removes the remote metadata
+temp file and the tarball temp and final files this run created, ignoring cleanup errors. The
+script exports its pure cleanup planner for `test/publish-registry.test.ts` and runs `main()`
+only when it is the entry point.
 
-Every change to the plugin is published and installed. After editing the plugin, run
-`bun run publish:registry`, then `opencode plugin update @alexzzzz/opencode-btw-followups-plugin`
-(and `opencode plugin check`); the host loads the published package from the registry, never a
-local copy under `<config>/plugins/`. A change that is not published and updated is not done.
-The deploy scripts remain development tooling and are not part of the load path.
+Every change to the plugin is published and installed. After pushing `main`, run
+`opencode plugin update @alexzzzz/opencode-btw-followups-plugin` (and `opencode plugin check`);
+the host loads the published package from the registry, never a local copy under
+`<config>/plugins/`. A change that is not published and updated is not done. The deploy
+scripts remain development tooling and are not part of the load path.
 
 ## Where things are
 
