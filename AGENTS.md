@@ -25,12 +25,11 @@ temp and final files this run created, ignoring cleanup errors. The script expor
 cleanup planner for `test/publish-registry.test.ts` and runs `main()` only when it is the entry
 point.
 
-The running TUI loads this plugin from `<config>/plugins/btw-followups` rather than from the
-tree, so `bun run deploy` copies the sources there and builds the desktop GUI bundle from the
-current sources as `gui-experimental.cjs`, and `bun run deploy:check` says whether the copy is
-behind. When the expected GUI bundle cannot be built, an installed bundle is an orphan: the check
-exits nonzero and deploy removes it. A change the copy does not hold is a change the window never
-shows.
+Every change to the plugin is published and installed. After editing the plugin, run
+`bun run publish:registry`, then `opencode plugin update @alexzzzz/opencode-btw-followups-plugin`
+(and `opencode plugin check`); the host loads the published package from the registry, never a
+local copy under `<config>/plugins/`. A change that is not published and updated is not done.
+The deploy scripts remain development tooling and are not part of the load path.
 
 ## Where things are
 

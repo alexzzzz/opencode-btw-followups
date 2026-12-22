@@ -1339,45 +1339,25 @@ host versions.
 
 ## Install notes
 
-The evidence behind the checkout instructions in `README.md`.
+The evidence behind the install layout and packaging rules in `README.md`. Every change to the
+plugin is published and installed from the private npm registry: `bun run publish:registry`, then
+`opencode plugin update @alexzzzz/opencode-btw-followups-plugin` and `opencode plugin check`.
 
 - An entry counts as a local path when it starts with `file://` or `.`, or when it is
   absolute, which on Windows includes `C:/repos/thing`. Everything else is an npm package
   name.
 - `scripts/config-dir.mjs` asks `opencode debug paths config` for the canonical directory.
-  `deploy`, `deploy:check`, and the README examples use that answer, so `XDG_CONFIG_HOME` and
-  `OPENCODE_CONFIG_DIR` select the same files for the host and the developer. When the `opencode`
-  executable is missing from `PATH`, the fallback takes `OPENCODE_CONFIG_DIR` first, resolved to an
-  absolute path, then `XDG_CONFIG_HOME/opencode`, then the home `.config/opencode` directory. A
-  host command that exists and fails stops deployment instead of silently choosing another
-  directory.
-- A directory target must hold a `package.json` or an index file, or it is skipped with
-  `Plugin directory ... is missing package.json or index file`.
+  The legacy deploy scripts use that answer, so `XDG_CONFIG_HOME` and `OPENCODE_CONFIG_DIR`
+  select the same files for the host and the tooling. When the `opencode` executable is missing
+  from `PATH`, the fallback takes `OPENCODE_CONFIG_DIR` first, resolved to an absolute path, then
+  `XDG_CONFIG_HOME/opencode`, then the home `.config/opencode` directory.
 - The loader takes the terminal half from `exports["./tui"]`, and the server half from
   `exports["./server"]` falling back to `main`.
-- Plugins under `<config>/plugins/` are discovered with no config entry and do reload on
-  change.
-- The directory form needs the two terminal entrypoints and every module they import, and all
-  of them have to be copied again on every change. The desktop app also reads
-  `gui-experimental.cjs` from the same directory, so the deploy command copies the built GUI
-  bundle too:
-
-  ```sh
-  config="$(opencode debug paths config)"
-  mkdir -p "$config/plugins/btw-followups"
-  cp src/*.ts src/*.tsx "$config/plugins/btw-followups/"
-  bun run build
-  cp dist/gui-experimental.cjs "$config/plugins/btw-followups/"
-  ```
-
-  On Windows, `bun run deploy` runs the same copy through the shared resolver and builds the GUI
-  bundle from the current sources. The directory form runs the unbuilt sources, and the host picks
-  the reload up from the file change. A TUI left open across a reload keeps the old dialog on the
-  host's stack. A desktop window loads the GUI bundle at startup, so reload or restart the app
-  after deploying it.
-- A plugin installed from a directory shows as `local` in `opencode plugin list` and in the
-  plugins dialog. A version appears there only for a plugin installed from npm, because the
-  version belongs to the package the host installed.
+- A plugin installed from npm shows its version in `opencode plugin list` and in the plugins
+  dialog; a directory plugin shows as `local`. The host loads the published package from its
+  cache. The local deploy scripts (`bun run deploy`, `deploy:check`) remain development tooling
+  and tests; copying sources into `<config>/plugins/btw-followups` is not the load path and
+  duplicates the package's plugin id.
 - The oldest host the README names is OpenCode 2.0.19. Its `@opencode/plugin` 2.0.19 already
   carries the three calls the terminal half makes, `dialog.set` with `size` and `centered`,
   `ui.slot` and `keymap.layer`. The `@opentui/core` 0.5.12 that host ships has the markdown
