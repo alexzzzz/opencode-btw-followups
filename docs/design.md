@@ -1387,7 +1387,7 @@ The evidence behind the install layout and packaging rules in `README.md`. Every
 plugin is published and installed from the private npm registry: pushing `main` runs
 `bun run publish:registry` through `.githooks/pre-push` (when the version is already published,
 the hook commits `chore: release <version>` and asks for one more push), then run
-`opencode plugin update @alexzzzz/opencode-btw-followups-plugin` and `opencode plugin check`.
+`opencode plugin update btw-followups` and `opencode plugin check`.
 
 - An entry counts as a local path when it starts with `file://` or `.`, or when it is
   absolute, which on Windows includes `C:/repos/thing`. Everything else is an npm package
@@ -1416,17 +1416,17 @@ sources the documentation shows. The documented form relies on the host compilin
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
 
-Before running the publisher, `.githooks/pre-push.mjs` refuses untracked files whose paths match
-the package's `files` entries or `package.json`, including ignored files, because `npm pack` would
-include them while the pushed commit would not; the error lists every offending path. Entries are
-matched as npm `files` entries, including glob patterns and `!` negations applied in order. An
-ignored untracked file that is a build entrypoint declared by `main`, `module`, `types`, `bin` or
-`exports` is allowed because `npm pack` runs the build and regenerates it. `test/pre-push.test.ts`
-runs the hook through a real push into a temporary repository and bare remote, checking refusal
-with named paths and no publish step for non-ignored and ignored files under packaged source and
-distribution paths, glob matching and negations, allowance for declared generated entrypoints
-beside refusal of other ignored files, allowance for a clean committed tree, and allowance for
-untracked files outside packaged paths.
+Before running the publisher, `.githooks/pre-push.mjs` refuses untracked files that `npm pack`
+would include but the pushed commit lacks: paths matching the package's `files` entries (globs and
+`!` negations applied in order), always-packed `package.json`, README, LICENSE/LICENCE and
+`main`/`bin` targets, including ignored files; the error lists every offending path. Gitignored
+files under a `publishGenerated` path (`dist`) are allowed because the publish check rebuilds that
+directory from committed sources. `test/pre-push.test.ts` runs the hook through a real push into a
+temporary repository and bare remote, checking refusal with named paths and no publish step for
+non-ignored and ignored files under packaged source and distribution paths, glob matching and
+negations, allowance for ignored files under `publishGenerated` beside refusal of other ignored
+files, allowance for a clean committed tree, and allowance for untracked files outside packaged
+paths.
 
 `scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or
 the requested minor or major version) when the current version is already published, runs

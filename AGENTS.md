@@ -19,7 +19,7 @@ and checks deployment against the real host binaries.
 Pushing `main` publishes to the private registry `https://npm.bunny-kingsnake.ts.net/`: the
 tracked `.githooks/pre-push` hook (enabled by `prepare`, or run `git config core.hooksPath
 .githooks` once) refuses uncommitted tracked changes and untracked files under packaged paths, including ignored
-ones unless the manifest declares them as build entrypoints, then runs `scripts/publish-registry.mjs`.
+ones unless they sit under a `publishGenerated` path, which the publish check rebuilds, then runs `scripts/publish-registry.mjs`.
 If the local version is unpublished, the package publishes and the push continues. If it is
 already published, the script bumps the patch version, the hook commits `chore: release
 <version>`, and the push stops; run `git push` again to send the release commit. Other
@@ -33,7 +33,7 @@ script exports its pure cleanup planner for `test/publish-registry.test.ts` and 
 only when it is the entry point.
 
 Every change to the plugin is published and installed. After pushing `main`, run
-`opencode plugin update @alexzzzz/opencode-btw-followups-plugin` (and `opencode plugin check`);
+`opencode plugin update btw-followups` (and `opencode plugin check`);
 the host loads the published package from the registry, never a local copy under
 `<config>/plugins/`. A change that is not published and updated is not done. The deploy
 scripts remain development tooling and are not part of the load path.

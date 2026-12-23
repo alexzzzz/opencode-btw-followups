@@ -11,6 +11,7 @@
 // copy of the renderer into the package would give the plugin a different set of
 // renderables than the host it draws into.
 
+import { rmSync } from "node:fs"
 import { build } from "esbuild"
 import { solidPlugin } from "esbuild-plugin-solid"
 import { join, resolve } from "node:path"
@@ -58,6 +59,8 @@ export async function buildGui({
 }
 
 async function main() {
+  rmSync(join(root, "dist"), { recursive: true, force: true })
+
   await build({
     ...common,
     entryPoints: [join(root, "src", "index.ts")],

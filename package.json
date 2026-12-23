@@ -39,6 +39,9 @@
     "README.md",
     "LICENSE"
   ],
+  "publishGenerated": [
+    "dist"
+  ],
   "scripts": {
     "prepare": "node -e \"try{require('node:child_process').execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
     "build": "node scripts/build.mjs",
