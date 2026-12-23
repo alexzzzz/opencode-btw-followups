@@ -27,6 +27,7 @@ try {
         question: "What changed?",
         answer: () =>
           "First **block**.\n\nSetext heading\n==============\n\n- [x] done\n- [ ] todo\n\n<div>raw <b>html</b></div>",
+        streaming: () => false,
         copy: (text) => copied.push(text),
         selecting: () => false,
         theme,

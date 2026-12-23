@@ -41,6 +41,14 @@ const flush = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve()
 }
 
+const waitFor = async (condition: () => boolean, timeoutMs = 1500) => {
+  const deadline = Date.now() + timeoutMs
+  while (!condition()) {
+    if (Date.now() >= deadline) throw new Error("timed out waiting for condition")
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
 type SessionEvent = {
   readonly type: string
   readonly data: { readonly sessionID: string }
@@ -611,5 +619,106 @@ describe("the Desktop entrypoint across servers", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 1600))
     expect(oldLogs.subscribe).toBe(1)
+  })
+
+  test("refreshes model, counts and delete stream when the client is replaced while the window stays open", async () => {
+    const host = await createHost({ rpcGetFails: true, eventSubscribeFails: true })
+    cleanups.push(host.cleanup)
+    const id = "ses_live_restart"
+    const key = `builtin\n${id}`
+    const session = createSession(host.builtin, key, id)
+    host.setCurrent(session)
+
+    host.command("ask").run("before restart")
+    await flush()
+    const oldLogs = host.builtin.logs
+    const oldSignal = oldLogs.subscribeSignals[0]
+    expect(host.dialogCount()).toBe(1)
+    expect(oldLogs.subscribe).toBe(1)
+    expect(oldLogs.modelList).toHaveLength(1)
+    expect(oldLogs.messageList).toHaveLength(1)
+
+    host.builtin.pending.shift()!.answer.resolve({ text: "old answer" })
+    await flush()
+    const oldModelCalls = oldLogs.modelList.length
+    const oldMessageCalls = oldLogs.messageList.length
+
+    host.builtin.replaceClient()
+    const newLogs = host.builtin.logs
+    const newHub = host.builtin.hub
+
+    expect(newLogs.subscribe).toBe(0)
+    expect(newLogs.modelList).toHaveLength(0)
+    expect(newLogs.messageList).toHaveLength(0)
+
+    await waitFor(() => newLogs.modelList.length > 0 && newLogs.messageList.length > 0)
+
+    expect(host.dialogCount()).toBe(1)
+    expect(oldSignal?.aborted).toBe(true)
+    expect(oldLogs.subscribe).toBe(1)
+    expect(oldLogs.modelList).toHaveLength(oldModelCalls)
+    expect(oldLogs.messageList).toHaveLength(oldMessageCalls)
+    expect(newLogs.subscribe).toBe(1)
+    expect(newHub.count()).toBe(1)
+    expect(newLogs.sessionGet.map((call) => call.sessionID)).toContain(id)
+    expect(newLogs.modelList.length).toBeGreaterThan(0)
+    expect(newLogs.messageList.length).toBeGreaterThan(0)
+
+    host.command("ask").run("pending when deleted")
+    await flush()
+    const pending = host.builtin.pending.shift()!
+    expect(newLogs.generate.map((call) => call.sessionID)).toEqual([id])
+    expect(pending.signal?.aborted).toBe(false)
+    newHub.emit({ type: "session.deleted", data: { sessionID: id } })
+    await flush()
+
+    expect(pending.signal?.aborted).toBe(true)
+    expect(host.pill(session)).toBeUndefined()
+  })
+
+  test("keeps per-window state independent across two windows", async () => {
+    const first = await createHost()
+    const second = await createHost()
+    cleanups.push(first.cleanup, second.cleanup)
+    const id = "ses_shared"
+    const key = "server-a\nses_shared"
+    const firstSession = createSession(first.serverA, key, id)
+    const secondSession = createSession(second.serverA, key, id)
+
+    first.setCurrent(firstSession)
+    second.setCurrent(secondSession)
+    first.command("ask").run("question in the first window")
+    second.command("ask").run("question in the second window")
+    await flush()
+
+    expect(first.dialogCount()).toBe(1)
+    expect(second.dialogCount()).toBe(1)
+    expect(first.serverA.logs.generate).toHaveLength(1)
+    expect(second.serverA.logs.generate).toHaveLength(1)
+    expect(first.serverA.logs.generate[0]?.prompt).toContain("first window")
+    expect(second.serverA.logs.generate[0]?.prompt).toContain("second window")
+    expect(first.pill(firstSession)).toBeUndefined()
+    expect(second.pill(secondSession)).toBeUndefined()
+
+    first.serverA.pending.shift()!.answer.resolve({ text: "answer in the first window" })
+    await flush()
+    expect(first.pill(firstSession)).toBeUndefined()
+    expect(second.pill(secondSession)).toBeUndefined()
+    const copyFirst = first.command("copy")
+    expect(copyFirst.enabled).toBe(true)
+    await copyFirst.run()
+    expect(first.copied.at(-1)).toContain("question in the first window")
+    expect(first.copied.at(-1)).toContain("answer in the first window")
+    expect(first.copied.at(-1)).not.toContain("second window")
+    expect(second.command("copy").enabled).toBe(false)
+
+    second.serverA.hub.emit({ type: "session.deleted", data: { sessionID: id } })
+    await flush()
+
+    expect(second.activeDialog()).toBeUndefined()
+    expect(second.pill(secondSession)).toBeUndefined()
+    expect(first.activeDialog()).toBeDefined()
+    expect(first.activeDialog()?.closed).toBe(false)
+    expect(first.copied.at(-1)).toContain("answer in the first window")
   })
 })

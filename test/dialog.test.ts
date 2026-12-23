@@ -448,7 +448,6 @@ describe("answer reveal wiring", () => {
     expect(clock.running()).toBe(false)
   })
 
-
   test("a played answer stays whole and reports no playing turn", () => {
     const clock = revealClock()
     const item = turn("question", "abc")

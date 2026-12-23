@@ -33,7 +33,7 @@ const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
 export function Turn(props: {
   readonly question: string
   readonly answer?: () => string
-  readonly streaming?: () => boolean
+  readonly streaming: () => boolean
   readonly waiting?: boolean
   readonly carriedOn?: () => boolean
   readonly anchor?: (element: BoxRenderable) => void
@@ -129,7 +129,7 @@ export function Turn(props: {
                   : { renderNode: clickableToken, internalBlockMode: "top-level" }) as any}
                 content={props.answer!()}
                 conceal
-                streaming={props.streaming?.() ?? false}
+                streaming={props.streaming()}
                 tableOptions={{ style: "grid", cellPaddingX: 1 }}
                 ref={(element) => {
                   blocks = element
@@ -174,6 +174,7 @@ export function ActiveTurn(props: {
     <box flexDirection="column" gap={1} flexShrink={0}>
       <Turn
         question={props.question()}
+        streaming={() => false}
         copy={props.copy}
         selecting={props.selecting}
         theme={props.theme}

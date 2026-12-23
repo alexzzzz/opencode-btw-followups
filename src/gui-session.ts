@@ -4,6 +4,7 @@ import {
   type GuiModelClient,
   type GuiSessionModel,
 } from "./gui-model.ts"
+import { createListeners } from "./listeners.ts"
 
 export type GuiSessionEvent = {
   readonly type: string
@@ -20,7 +21,7 @@ export type GuiEventClient = {
 }
 
 export type ModelRefresher = {
-  readonly refresh: (sessionID: string) => Promise<void>
+  readonly refresh: (sessionKey: string) => Promise<void>
 }
 
 export const createModelRefresher = (
@@ -60,11 +61,8 @@ export const createSessionDeleteStream = (
   client: GuiEventClient,
   retryMs = 1500,
 ): SessionDeleteStream => {
-  const handlers = new Set<(sessionID: string) => void>()
+  const listeners = createListeners<[sessionID: string]>()
   const stopWatch = new AbortController()
-  const dispatch = (sessionID: string) => {
-    for (const handler of [...handlers]) handler(sessionID)
-  }
   void (async () => {
     while (!stopWatch.signal.aborted) {
       try {
@@ -74,7 +72,7 @@ export const createSessionDeleteStream = (
         })) {
           if (stopWatch.signal.aborted) break
           if (event.type !== "session.deleted") continue
-          dispatch(event.data.sessionID)
+          listeners.emit(event.data.sessionID)
         }
       } catch {}
       if (stopWatch.signal.aborted) break
@@ -82,15 +80,10 @@ export const createSessionDeleteStream = (
     }
   })()
   return {
-    onDeleted(handler) {
-      handlers.add(handler)
-      return () => {
-        handlers.delete(handler)
-      }
-    },
+    onDeleted: listeners.add,
     stop() {
       stopWatch.abort()
-      handlers.clear()
+      listeners.clear()
     },
   }
 }

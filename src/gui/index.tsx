@@ -13,6 +13,7 @@ import {
   type GuiEventClient,
   type SessionDeleteStream,
 } from "../gui-session.ts"
+import { createListeners } from "../listeners.ts"
 import { releasePlayback } from "../playback.ts"
 import {
   reasoningCanToggle,
@@ -25,6 +26,19 @@ import { createSessionThread, type SessionThread } from "../thread.ts"
 import { ThreadDialog } from "./dialog.tsx"
 import { createSelectionGuard } from "./selection.ts"
 import { GUI_CSS } from "./styles.ts"
+
+type GuiSessionGenerationClient = {
+  readonly session: {
+    readonly generate: (
+      input: { readonly sessionID: string; readonly prompt: string },
+      options?: { readonly signal?: AbortSignal },
+    ) => Promise<{ readonly text: string }>
+  }
+}
+
+type GuiSessionClient = GuiModelClient & GuiMessageClient & GuiSessionGenerationClient
+
+const LIVE_CHECK_MS = 100
 
 export default Plugin.define({
   setup(context) {
@@ -41,20 +55,20 @@ export default Plugin.define({
       string,
       { readonly client: GuiEventClient; readonly stream: SessionDeleteStream }
     >()
-    const deleteHandlers = new Set<(sessionKey: string) => void>()
+    const deleteHandlers = createListeners<[sessionKey: string]>()
+    const onDeleted = (handler: (sessionKey: string) => void) => deleteHandlers.add(handler)
 
-    const onDeleted = (handler: (sessionKey: string) => void) => {
-      deleteHandlers.add(handler)
-      return () => {
-        deleteHandlers.delete(handler)
-      }
+    const rememberServer = (server: SessionRef["server"]) => {
+      serverRefs.set(server.id, server)
     }
 
-    const ensureDeleteStream = (server: SessionRef["server"]) => {
-      serverRefs.set(server.id, server)
+    const liveServer = (server: SessionRef["server"]) =>
+      serverRefs.get(server.id) ?? server
+
+    const syncServerStream = (server: SessionRef["server"]) => {
       const client = server.client as unknown as GuiEventClient
       const existing = serverStreams.get(server.id)
-      if (existing?.client === client) return client
+      if (existing?.client === client) return { client, changed: false }
       existing?.stream.stop()
       const stream = createSessionDeleteStream(client)
       stream.onDeleted((sessionID) => {
@@ -67,65 +81,97 @@ export default Plugin.define({
         }
         if (matched === undefined) return
         sessionRefs.delete(matched)
-        for (const handler of [...deleteHandlers]) handler(matched)
+        deleteHandlers.emit(matched)
       })
       serverStreams.set(server.id, { client, stream })
-      return client
+      return { client, changed: true }
     }
 
     const syncDeleteStreams = () => {
-      for (const server of serverRefs.values()) ensureDeleteStream(server)
+      const changed = new Set<string>()
+      for (const [serverId, server] of serverRefs) {
+        if (syncServerStream(server).changed) changed.add(serverId)
+      }
+      return changed
     }
 
     const rememberSession = (session: SessionRef): SessionRef => {
       sessionRefs.set(session.key, session)
-      ensureDeleteStream(session.server)
+      rememberServer(session.server)
+      syncServerStream(liveServer(session.server))
       return session
     }
 
-    const resolveClient = (sessionKey: string) => {
+    const resyncSessionClient = (sessionKey: string) => {
       const session = sessionRefs.get(sessionKey)
       if (!session) return undefined
-      const client = ensureDeleteStream(session.server)
+      const client = syncServerStream(liveServer(session.server)).client
       return {
         sessionID: session.id,
-        client: client as unknown as GuiModelClient & GuiMessageClient,
+        client: client as unknown as GuiSessionClient,
       }
     }
 
     const spokenTracker = createSpokenCountTracker(
-      resolveClient,
+      resyncSessionClient,
       (counts) => setSpokenCounts(counts),
     )
 
-    const reasoningRpc = () => {
-      syncDeleteStreams()
-      return context.client.rpc(contract)
-    }
+    const reasoningClient = () => context.client.rpc(contract)
     const reasoningSettings = createReasoningSettings({
-      read: async () => enabledOf(await reasoningRpc().get({})),
-      write: async (enabled) => enabledOf(await reasoningRpc().set({ enabled })),
+      read: async () => {
+        syncDeleteStreams()
+        return enabledOf(await reasoningClient().get({}))
+      },
+      write: async (enabled) => {
+        syncDeleteStreams()
+        return enabledOf(await reasoningClient().set({ enabled }))
+      },
       onChange: setReasoningOn,
     })
 
     const view = (sessionKey: string) => stateOf(sides(), sessionKey)
     const currentSession = () => context.sessions.current()
     const spoken = (sessionKey: string) => spokenCounts().get(sessionKey) ?? 0
+    const copyTarget = () => windowSession() ?? currentSession()?.key
 
     let dialogHandle: ReturnType<typeof context.dialogs.open> | undefined
     let dialogToken = 0
+    let liveWatch: ReturnType<typeof setInterval> | undefined
     const skipRemember = new Set<number>()
     const selection = createSelectionGuard()
 
     const modelRefresher = createModelRefresher(
-      resolveClient,
+      resyncSessionClient,
       (result) => {
         setModel(result.entry)
         setModelName(result.name)
       },
     )
 
+    const refreshLiveWindow = () => {
+      const changed = syncDeleteStreams()
+      if (changed.size === 0) return
+      const sessionKey = windowSession()
+      if (sessionKey === undefined) return
+      const session = sessionRefs.get(sessionKey)
+      if (!session || !changed.has(session.server.id)) return
+      void modelRefresher.refresh(sessionKey)
+      void spokenTracker.refresh(sessionKey)
+    }
+
+    const stopLiveWatch = () => {
+      if (liveWatch !== undefined) clearInterval(liveWatch)
+      liveWatch = undefined
+    }
+
+    const startLiveWatch = () => {
+      if (liveWatch !== undefined) return
+      liveWatch = setInterval(refreshLiveWindow, LIVE_CHECK_MS)
+    }
+
     function lowerWindow() {
+      stopLiveWatch()
       const handle = dialogHandle
       dialogHandle = undefined
       if (windowSession() !== undefined) setWindowSession(undefined)
@@ -146,6 +192,7 @@ export default Plugin.define({
       if (!skip) thread.remember(sessionKey, draft, place)
       if (token === dialogToken && windowSession() === sessionKey) {
         dialogHandle = undefined
+        stopLiveWatch()
         setWindowSession(undefined)
       }
     }
@@ -161,11 +208,10 @@ export default Plugin.define({
     const thread: SessionThread = createSessionThread({
       async generate(sessionKey, prompt, signal) {
         await reasoningSettings.prepare()
-        const session = sessionRefs.get(sessionKey)
-        if (!session) throw new Error("The session is no longer open.")
-        ensureDeleteStream(session.server)
-        const result = await session.server.client.session.generate(
-          { sessionID: session.id, prompt },
+        const target = resyncSessionClient(sessionKey)
+        if (!target) throw new Error("The session is no longer open.")
+        const result = await target.client.session.generate(
+          { sessionID: target.sessionID, prompt },
           { signal },
         )
         if (sides().has(sessionKey)) await spokenTracker.refresh(sessionKey)
@@ -259,6 +305,7 @@ export default Plugin.define({
       }
       dialogHandle = handle
       setWindowSession(sessionKey)
+      startLiveWatch()
       void modelRefresher.refresh(sessionKey)
       void spokenTracker.refresh(sessionKey)
       if (view(sessionKey).pending.length > 0) thread.send(sessionKey)
@@ -306,9 +353,7 @@ export default Plugin.define({
     )
     cleanups.push(
       context.add(Command, (): Command => {
-        const windowed = windowSession()
-        const current = currentSession()
-        const sessionKey = windowed ?? current?.key
+        const sessionKey = copyTarget()
         const enabled = sessionKey !== undefined && view(sessionKey).turns.length > 0
         return {
           id: "copy",
@@ -319,7 +364,7 @@ export default Plugin.define({
           section: "session",
           enabled,
           run: () => {
-            const target = windowSession() ?? currentSession()?.key
+            const target = copyTarget()
             if (target) void copyThread(target)
           },
         }
@@ -353,12 +398,14 @@ export default Plugin.define({
     )
 
     return () => {
+      stopLiveWatch()
       lowerWindow()
       thread.dispose()
       stopOwnDeletes()
       for (const entry of serverStreams.values()) entry.stream.stop()
       serverStreams.clear()
       serverRefs.clear()
+      deleteHandlers.clear()
       selection.dispose()
       for (const dispose of cleanups.reverse()) {
         try {

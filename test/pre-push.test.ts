@@ -25,7 +25,13 @@ function gitOk(cwd: string, args: string[]) {
   return result
 }
 
-async function fixture() {
+type FixtureOptions = {
+  readonly gitignore?: string
+  readonly files?: readonly string[]
+  readonly manifest?: Record<string, unknown>
+}
+
+async function fixture(options: FixtureOptions = {}) {
   const temporary = await mkdtemp(join(tmpdir(), "btw-pre-push-"))
   roots.push(temporary)
   const remote = join(temporary, "remote.git")
@@ -39,13 +45,17 @@ async function fixture() {
   gitOk(repository, ["init", "-b", "main"])
 
   await cp(join(root, ".githooks"), join(repository, ".githooks"), { recursive: true })
+  if (options.gitignore !== undefined) {
+    await writeFile(join(repository, ".gitignore"), options.gitignore)
+  }
   await writeFile(
     join(repository, "package.json"),
     `${JSON.stringify(
       {
         name: "@test/pre-push",
         version: "1.0.0",
-        files: ["dist", "src", "README.md", "LICENSE"],
+        files: options.files ?? ["dist", "src", "README.md", "LICENSE"],
+        ...(options.manifest ?? {}),
       },
       null,
       2,
@@ -107,4 +117,81 @@ describe("pre-push hook", () => {
     expect(existsSync(published)).toBe(true)
     expect(remoteMainExists(remote)).toBe(true)
   }, 30000)
+
+  test("refuses ignored untracked files under packaged source and distribution paths", async () => {
+    const { repository, remote, published } = await fixture({
+      gitignore: "dist/\nsrc/generated/\n",
+    })
+    await mkdir(join(repository, "dist"))
+    await writeFile(join(repository, "dist", "untracked.js"), "export const untracked = true\n")
+    await mkdir(join(repository, "src", "generated"))
+    await writeFile(join(repository, "src", "generated", "secret.ts"), "export const secret = true\n")
+
+    const refused = pushMain(repository, remote)
+    const output = `${refused.stdout}${refused.stderr}`
+
+    expect(refused.status).not.toBe(0)
+    expect(output).toContain("dist/untracked.js")
+    expect(output).toContain("src/generated/secret.ts")
+    expect(existsSync(published)).toBe(false)
+    expect(remoteMainExists(remote)).toBe(false)
+  }, 45000)
+
+  test("matches packaged glob entries and applies negations in order", async () => {
+    const globbed = await fixture({
+      files: ["dist", "src/**/*.ts", "README.md", "LICENSE"],
+    })
+    await writeFile(join(globbed.repository, "src", "extra.ts"), "export const extra = true\n")
+
+    const refused = pushMain(globbed.repository, globbed.remote)
+    const output = `${refused.stdout}${refused.stderr}`
+
+    expect(refused.status).not.toBe(0)
+    expect(output).toContain("src/extra.ts")
+    expect(existsSync(globbed.published)).toBe(false)
+
+    const negated = await fixture({
+      files: ["src/**", "!src/private/**"],
+    })
+    await mkdir(join(negated.repository, "src", "private"))
+    await writeFile(join(negated.repository, "src", "private", "notes.ts"), "export const notes = 1\n")
+
+    const allowed = pushMain(negated.repository, negated.remote)
+    expect(allowed.status, `${allowed.stdout}${allowed.stderr}`).toBe(0)
+    expect(existsSync(negated.published)).toBe(true)
+    expect(remoteMainExists(negated.remote)).toBe(true)
+  }, 45000)
+
+  test("allows ignored declared build entrypoints and refuses other ignored files beside them", async () => {
+    const { repository, remote, published } = await fixture({
+      gitignore: "dist/\n",
+      files: ["dist", "src", "README.md", "LICENSE"],
+      manifest: {
+        main: "./dist/index.js",
+        exports: {
+          ".": "./dist/index.js",
+          "./tui": "./dist/tui.js",
+        },
+      },
+    })
+    await mkdir(join(repository, "dist"))
+    await writeFile(join(repository, "dist", "index.js"), "export default {}\n")
+    await writeFile(join(repository, "dist", "tui.js"), "export default {}\n")
+    await writeFile(join(repository, "dist", "untracked.js"), "export const untracked = true\n")
+
+    const refused = pushMain(repository, remote)
+    const output = `${refused.stdout}${refused.stderr}`
+
+    expect(refused.status).not.toBe(0)
+    expect(output).toContain("dist/untracked.js")
+    expect(output).not.toContain("dist/index.js")
+    expect(output).not.toContain("dist/tui.js")
+    expect(existsSync(published)).toBe(false)
+
+    await rm(join(repository, "dist", "untracked.js"))
+    const clean = pushMain(repository, remote)
+    expect(clean.status, `${clean.stdout}${clean.stderr}`).toBe(0)
+    expect(existsSync(published)).toBe(true)
+    expect(remoteMainExists(remote)).toBe(true)
+  }, 45000)
 })

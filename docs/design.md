@@ -1258,12 +1258,18 @@ server's `client` from the live server ref at call time, and each delete stream 
 client it subscribed with. Remembering a session, resolving a session client, a reasoning call and
 a generation resync the delete streams: a changed client stops the old stream first, aborting its
 subscription and retry sleep, then subscribes on the new client, so a deleted session is still
-forgotten and its active request aborted after the restart. `test/gui-index.test.ts` runs the
-entrypoint against a fake host with two servers, equal bare ids and separate clients to hold
-routing, pill, copy, raise, deletion and isolation in place, and a replaceable built-in client
+forgotten and its active request aborted after the restart. While a window is open, a short
+interval checks every remembered server's live client; when the open session's server client
+changes, it resyncs that stream and refreshes the session's model and spoken-message count, so
+the header and delete handling follow a restart with no later user action. `test/gui-index.test.ts`
+runs the entrypoint against a fake host with two servers, equal bare ids and separate clients to
+hold routing, pill, copy, raise, deletion and isolation in place, a replaceable built-in client
 whose old RPC read and event subscription fail before the restart to hold reasoning reads and
 writes, model refresh, spoken counts, delete resubscription, clean old-stream stop and no old
-retries on the new client while the dialog stays open.
+retries on the new client while the dialog stays open, a client replacement with the window left
+open to hold refresh and resubscription from the live check alone, and two concurrent windows to
+hold per-window state apart. `src/listeners.ts` holds the shared handler set used by the delete
+stream and entrypoint.
 The main process evaluates the same bundle with inert
 window-module placeholders, so the module top level touches no DOM and only `setup` is declared.
 The GUI reuses `createSessionThread`, `createAnswerPlayback`, `createReading`, the history walk,
@@ -1410,11 +1416,16 @@ sources the documentation shows. The documented form relies on the host compilin
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
 
-Before running the publisher, `.githooks/pre-push.mjs` refuses untracked non-ignored files whose
-paths match the package's `files` entries or `package.json`, because `npm pack` would include them
-while the pushed commit would not; the error lists every offending path. `test/pre-push.test.ts`
+Before running the publisher, `.githooks/pre-push.mjs` refuses untracked files whose paths match
+the package's `files` entries or `package.json`, including ignored files, because `npm pack` would
+include them while the pushed commit would not; the error lists every offending path. Entries are
+matched as npm `files` entries, including glob patterns and `!` negations applied in order. An
+ignored untracked file that is a build entrypoint declared by `main`, `module`, `types`, `bin` or
+`exports` is allowed because `npm pack` runs the build and regenerates it. `test/pre-push.test.ts`
 runs the hook through a real push into a temporary repository and bare remote, checking refusal
-with a named path and no publish step, allowance for a clean committed tree, and allowance for
+with named paths and no publish step for non-ignored and ignored files under packaged source and
+distribution paths, glob matching and negations, allowance for declared generated entrypoints
+beside refusal of other ignored files, allowance for a clean committed tree, and allowance for
 untracked files outside packaged paths.
 
 `scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or

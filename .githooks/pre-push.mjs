@@ -37,26 +37,154 @@ function readPackage() {
   }
 }
 
+const normalizeEntry = (entry) =>
+  entry.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "").replace(/\/+$/, "")
+
+const normalizeFile = (file) => file.replace(/\\/g, "/").replace(/^\.\//, "")
+
+const hasGlob = (pattern) => /[*?[\]{}]/.test(pattern)
+
+function expandBraces(pattern) {
+  const open = pattern.indexOf("{")
+  if (open === -1) return [pattern]
+  const close = pattern.indexOf("}", open + 1)
+  if (close === -1) return [pattern]
+  const before = pattern.slice(0, open)
+  const after = pattern.slice(close + 1)
+  return pattern
+    .slice(open + 1, close)
+    .split(",")
+    .flatMap((part) => expandBraces(`${before}${part}${after}`))
+}
+
+const globCache = new Map()
+
+function globPatterns(pattern) {
+  const cached = globCache.get(pattern)
+  if (cached) return cached
+  const compiled = expandBraces(pattern).map((alternative) => {
+    let source = ""
+    for (let index = 0; index < alternative.length; index++) {
+      const char = alternative[index]
+      if (char === "*") {
+        if (alternative[index + 1] === "*") {
+          index += 1
+          if (alternative[index + 1] === "/") {
+            index += 1
+            source += "(?:.*/)?"
+          } else {
+            source += ".*"
+          }
+        } else {
+          source += "[^/]*"
+        }
+      } else if (char === "?") {
+        source += "[^/]"
+      } else if (char === "[") {
+        const close = alternative.indexOf("]", index + 1)
+        if (close === -1) {
+          source += "\\["
+        } else {
+          let body = alternative.slice(index + 1, close)
+          if (body.startsWith("!")) body = `^${body.slice(1)}`
+          source += `[${body.replace(/\\/g, "\\\\")}]`
+          index = close
+        }
+      } else {
+        source += char.replace(/[.+^${}()|\\]/g, "\\$&")
+      }
+    }
+    return new RegExp(`^${source}$`)
+  })
+  globCache.set(pattern, compiled)
+  return compiled
+}
+
+function patternMatches(pattern, file) {
+  if (!hasGlob(pattern)) return file === pattern || file.startsWith(`${pattern}/`)
+  const patterns = globPatterns(pattern)
+  const matches = (candidate) => patterns.some((regex) => regex.test(candidate))
+  if (matches(file)) return true
+  let slash = file.lastIndexOf("/")
+  while (slash > 0) {
+    if (matches(file.slice(0, slash))) return true
+    slash = file.lastIndexOf("/", slash - 1)
+  }
+  return false
+}
+
 function packagedPathEntries(pkg) {
   const entries = Array.isArray(pkg.files) ? pkg.files : []
-  const normalized = entries
-    .filter((entry) => typeof entry === "string" && !entry.startsWith("!"))
-    .map((entry) => entry.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, ""))
-    .filter(Boolean)
-  return [...new Set(["package.json", ...normalized])]
+  return entries
+    .filter((entry) => typeof entry === "string")
+    .map((entry) => {
+      const negated = entry.startsWith("!")
+      const raw = negated ? entry.slice(1) : entry
+      return { negated, pattern: normalizeEntry(raw) }
+    })
+    .filter((entry) => entry.pattern !== "")
 }
 
 function isPackagedPath(file, entries) {
-  return entries.some((entry) => file === entry || file.startsWith(`${entry}/`))
+  if (file === "package.json") return true
+  let included = false
+  for (const entry of entries) {
+    if (patternMatches(entry.pattern, file)) included = !entry.negated
+  }
+  return included
 }
 
-function untrackedPackagedFiles(entries) {
-  const listed = runGit(["ls-files", "--others", "--exclude-standard", "-z"])
+function staticRoot(pattern) {
+  if (!hasGlob(pattern)) return pattern
+  const prefix = pattern.slice(0, pattern.search(/[*?[\]{}]/))
+  if (prefix === "") return "."
+  const slash = prefix.lastIndexOf("/")
+  return slash === -1 ? "." : prefix.slice(0, slash) || "."
+}
+
+function packagedRoots(entries) {
+  const roots = new Set(["package.json"])
+  for (const entry of entries) {
+    if (!entry.negated) roots.add(staticRoot(entry.pattern))
+  }
+  return [...roots]
+}
+
+function pathspecs(roots) {
+  return roots.map((root) => (root === "." ? "." : `:(literal)${root}`))
+}
+
+function listedUntracked(args, roots) {
+  const listed = runGit(["ls-files", ...args, "-z", "--", ...pathspecs(roots)])
   return listed
     .split("\0")
     .filter(Boolean)
-    .map((file) => file.replace(/\\/g, "/"))
+    .map(normalizeFile)
+}
+
+function entrypointPaths(pkg) {
+  const paths = new Set()
+  const add = (value) => {
+    if (typeof value === "string") {
+      const normalized = normalizeEntry(value)
+      if (normalized !== "" && !normalized.startsWith("node_modules/")) paths.add(normalized)
+    } else if (Array.isArray(value)) {
+      for (const item of value) add(item)
+    } else if (value !== null && typeof value === "object") {
+      for (const item of Object.values(value)) add(item)
+    }
+  }
+  for (const field of ["main", "module", "types", "typings", "bin", "exports"]) add(pkg[field])
+  return paths
+}
+
+function untrackedPackagedFiles(pkg, entries) {
+  const roots = packagedRoots(entries)
+  const generated = entrypointPaths(pkg)
+  const ignored = generated.size > 0 ? new Set(listedUntracked(["--others", "--ignored", "--exclude-standard"], roots)) : undefined
+  return listedUntracked(["--others"], roots)
     .filter((file) => isPackagedPath(file, entries))
+    .filter((file) => !(ignored?.has(file) === true && generated.has(file)))
 }
 
 const input = readFileSync(0, "utf8")
@@ -100,7 +228,7 @@ if (dirty !== "") {
   fail("Working tree has uncommitted tracked changes. Commit or stash them before pushing main so the published package matches the commit.")
 }
 
-const untracked = untrackedPackagedFiles(packagedPathEntries(pkg))
+const untracked = untrackedPackagedFiles(pkg, packagedPathEntries(pkg))
 if (untracked.length > 0) {
   fail(
     `Untracked files under packaged paths are absent from the commit:\n${untracked.map((file) => `  ${file}`).join("\n")}\nAdd or remove them before pushing main so the published package matches the commit.`,
