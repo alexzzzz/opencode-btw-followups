@@ -22,6 +22,7 @@ export { canClearThread, unmodifiedDeleteKey } from "./interaction.ts"
 export type AnswerReveal = {
   readonly playback: AnswerPlayback
   readonly answerText: (index: number) => string
+  readonly answerStreaming: (index: number) => boolean
   readonly playingTurn: () => PlayableTurn | undefined
 }
 
@@ -55,11 +56,17 @@ export const createAnswerReveal = (
     revealed()
     return playback.text(index)
   }
+  const answerStreaming = (index: number) => {
+    const turns = playableTurns()
+    if (index !== turns.length - 1) return false
+    revealed()
+    return playback.revealing()
+  }
   const playingTurn = () => {
     const newest = playableTurns().at(-1)
     return playback.revealing() ? newest : undefined
   }
-  return { playback, answerText, playingTurn }
+  return { playback, answerText, answerStreaming, playingTurn }
 }
 
 export const createDialogClearConfirm = (

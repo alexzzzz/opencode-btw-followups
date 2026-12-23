@@ -157,8 +157,14 @@ const blockText = (token: AnswerToken): string | undefined => {
     case "html":
       return token.text?.trim() || token.raw?.trim() || undefined
     case "paragraph":
-    case "heading":
       return inlineOf(token.tokens).trim() || token.text?.trim() || undefined
+    case "heading":
+      return (
+        (inlineOf(token.tokens).trim() || token.text?.trim() || "").replace(
+          /\r?\n[ \t]*[=-]+[ \t]*$/,
+          "",
+        ) || undefined
+      )
     case "blockquote":
       return textOf(token.tokens, "\n\n") || undefined
     case "list":

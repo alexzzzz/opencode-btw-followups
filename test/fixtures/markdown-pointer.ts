@@ -26,7 +26,7 @@ try {
       createComponent(Turn, {
         question: "What changed?",
         answer: () =>
-          "First **block**.\n\n- [x] done\n- [ ] todo\n\n<div>raw <b>html</b></div>\n",
+          "First **block**.\n\nSetext heading\n==============\n\n- [x] done\n- [ ] todo\n\n<div>raw <b>html</b></div>",
         copy: (text) => copied.push(text),
         selecting: () => false,
         theme,
@@ -41,15 +41,29 @@ try {
   )
   ok(markdown)
   const legacy = markdown as unknown as {
-    readonly _blockStates?: readonly { readonly renderable?: Renderable }[]
+    readonly _blockStates?: readonly {
+      readonly renderable?: Renderable
+      readonly token?: { readonly type?: string }
+    }[]
   }
   const states = legacy._blockStates ?? []
-  const expected = ["First block.", "- [x] done\n- [ ] todo", "<div>raw <b>html</b></div>"]
+  const expected = [
+    "First block.",
+    "Setext heading",
+    "- [x] done\n- [ ] todo",
+    "<div>raw <b>html</b></div>",
+  ]
+  const kinds = ["paragraph", "heading", "list", "html"]
+  const frame = setup.captureCharFrame()
+  ok(frame.includes("<div>raw <b>html</b></div>"))
+  ok(frame.includes("Setext heading"))
   const rails = () => setup.captureCharFrame().split(RAIL).length - 1
   const base = rails()
   for (const index of expected.keys()) {
     const renderable = states[index]?.renderable
     ok(renderable)
+    const token = states[index]?.token
+    if (token) deepStrictEqual({ index, kind: token.type }, { index, kind: kinds[index] })
     deepStrictEqual({ index, railBefore: rails() === base }, { index, railBefore: true })
     await setup.mockMouse.moveTo(renderable.x + 2, renderable.y)
     await setup.flush()
