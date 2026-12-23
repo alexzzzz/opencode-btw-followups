@@ -37,6 +37,28 @@ function readPackage() {
   }
 }
 
+function packagedPathEntries(pkg) {
+  const entries = Array.isArray(pkg.files) ? pkg.files : []
+  const normalized = entries
+    .filter((entry) => typeof entry === "string" && !entry.startsWith("!"))
+    .map((entry) => entry.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, ""))
+    .filter(Boolean)
+  return [...new Set(["package.json", ...normalized])]
+}
+
+function isPackagedPath(file, entries) {
+  return entries.some((entry) => file === entry || file.startsWith(`${entry}/`))
+}
+
+function untrackedPackagedFiles(entries) {
+  const listed = runGit(["ls-files", "--others", "--exclude-standard", "-z"])
+  return listed
+    .split("\0")
+    .filter(Boolean)
+    .map((file) => file.replace(/\\/g, "/"))
+    .filter((file) => isPackagedPath(file, entries))
+}
+
 const input = readFileSync(0, "utf8")
 const mainUpdates = input
   .split(/\r?\n/)
@@ -76,6 +98,13 @@ if (existsSync(markerPath) && readFileSync(markerPath, "utf8").trim() === head) 
 const dirty = runGit(["status", "--porcelain", "--untracked-files=no"])
 if (dirty !== "") {
   fail("Working tree has uncommitted tracked changes. Commit or stash them before pushing main so the published package matches the commit.")
+}
+
+const untracked = untrackedPackagedFiles(packagedPathEntries(pkg))
+if (untracked.length > 0) {
+  fail(
+    `Untracked files under packaged paths are absent from the commit:\n${untracked.map((file) => `  ${file}`).join("\n")}\nAdd or remove them before pushing main so the published package matches the commit.`,
+  )
 }
 
 console.log(`[pre-push] Publishing ${name}@${pkg.version} before pushing main...`)

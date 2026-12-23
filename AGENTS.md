@@ -18,7 +18,7 @@ and checks deployment against the real host binaries.
 
 Pushing `main` publishes to the private registry `https://npm.bunny-kingsnake.ts.net/`: the
 tracked `.githooks/pre-push` hook (enabled by `prepare`, or run `git config core.hooksPath
-.githooks` once) refuses uncommitted tracked changes and runs `scripts/publish-registry.mjs`.
+.githooks` once) refuses uncommitted tracked changes and untracked files under packaged paths, then runs `scripts/publish-registry.mjs`.
 If the local version is unpublished, the package publishes and the push continues. If it is
 already published, the script bumps the patch version, the hook commits `chore: release
 <version>`, and the push stops; run `git push` again to send the release commit. Other
