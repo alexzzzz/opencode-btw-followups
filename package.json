@@ -36,6 +36,8 @@
   "files": [
     "dist",
     "src",
+    "docs/btw-window.png",
+    "docs/btw-badge.png",
     "README.md",
     "LICENSE"
   ],
