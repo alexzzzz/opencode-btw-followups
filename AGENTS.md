@@ -80,9 +80,9 @@ scripts remain development tooling and are not part of the load path.
   for the composer arrow rule, `src/gui/quick-scroll.ts` adapts the DOM quick list and keeps the
   picked row visible, `src/gui/selection.ts` is the desktop DOM selection guard and
   `src/gui/styles.ts` is its stylesheet.
-- `src/gui-model.ts` reads the session model and spoken-message count through the desktop
-  client, `src/gui-session.ts` runs its deleted-session event stream and serial model refresh,
-  and `src/copy.ts` formats a whole side thread for copying in both halves.
+- `src/gui-model.ts` reads the session model and spoken-message count from the session's own
+  server client, `src/gui-session.ts` runs its deleted-session event stream and serial model
+  refresh, and `src/copy.ts` formats a whole side thread for copying in both halves.
 - `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
   resolver for the terminal entrypoint. The desktop entrypoint uses `src/gui-model.ts` instead.
 - `src/dialog.ts` holds the shared dialog helpers (reveal, clear-confirmation timer wiring,
@@ -115,10 +115,15 @@ copies drift.
 
 ### The thread
 
-- A thread belongs to the session id it was asked in. Every question resends the whole thread,
-  so a turn kept beside another session's is read as something about a conversation it is not
-  being asked about. `src/state.ts` holds the threads per session id, and `test/state.test.ts`
-  holds that in place.
+- A thread belongs to the session it was asked in: the terminal keys it by the routed session id
+  and Desktop by the cross-server `SessionRef.key`, because two Desktop servers can use the same
+  bare session id. Every Desktop per-session state (thread, queue, spoken counts, window, pill,
+  copy target, playback) uses that key, current-session comparison and raise-on-answer use it
+  too, and session reads, generation, model and message listing and delete streams use that
+  session's own server client with its bare id. The reasoning RPC still uses the plugin's own
+  server client. Every question resends the whole thread, so a turn kept beside another session's
+  is read as something about a conversation it is not being asked about. `src/state.ts` holds the
+  threads per session identity, and `test/state.test.ts` holds that in place.
 - A side question leaves the model context of the session it is asked about untouched, because
   the question goes through `session.generate`, which writes nothing back.
 - Send one question at a time and in the order they were asked, because a thread whose turns

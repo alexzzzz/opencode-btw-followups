@@ -28,7 +28,10 @@ describe("the GUI model refresher", () => {
       model: { list: async () => ({ data: [] }) },
     }
     const published: GuiSessionModel[] = []
-    const refresher = createModelRefresher(client, (model) => published.push(model))
+    const refresher = createModelRefresher(
+      (sessionKey) => ({ sessionID: sessionKey, client }),
+      (model) => published.push(model),
+    )
 
     const older = refresher.refresh("ses_a")
     const newer = refresher.refresh("ses_b")

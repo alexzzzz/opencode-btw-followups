@@ -299,14 +299,17 @@ describe("the GUI spoken count tracker", () => {
     let types: readonly string[] = ["user", "assistant"]
     const published: Array<ReadonlyMap<string, number>> = []
     const tracker = createSpokenCountTracker(
-      {
-        message: {
-          list: async () => {
-            if (outcome === "fail") throw new Error("offline")
-            return page(types)
+      (sessionKey) => ({
+        sessionID: sessionKey,
+        client: {
+          message: {
+            list: async () => {
+              if (outcome === "fail") throw new Error("offline")
+              return page(types)
+            },
           },
         },
-      },
+      }),
       (counts) => published.push(counts),
     )
 
@@ -333,15 +336,18 @@ describe("the GUI spoken count tracker", () => {
   test("ignores an older refresh that finishes after a newer one", async () => {
     const pending: Array<ReturnType<typeof deferred<Page>>> = []
     const tracker = createSpokenCountTracker(
-      {
-        message: {
-          list: (() => {
-            const request = deferred<Page>()
-            pending.push(request)
-            return request.promise
-          }) as unknown as GuiMessageClient["message"]["list"],
+      (sessionKey) => ({
+        sessionID: sessionKey,
+        client: {
+          message: {
+            list: (() => {
+              const request = deferred<Page>()
+              pending.push(request)
+              return request.promise
+            }) as unknown as GuiMessageClient["message"]["list"],
+          },
         },
-      },
+      }),
       () => {},
     )
 
@@ -363,15 +369,18 @@ describe("the GUI spoken count tracker", () => {
     }> = []
     const published: Array<ReadonlyMap<string, number>> = []
     const tracker = createSpokenCountTracker(
-      {
-        message: {
-          list: ((input: { readonly sessionID: string }) => {
-            const request = deferred<Page>()
-            pending.push({ sessionID: input.sessionID, request })
-            return request.promise
-          }) as unknown as GuiMessageClient["message"]["list"],
+      (sessionKey) => ({
+        sessionID: sessionKey,
+        client: {
+          message: {
+            list: ((input: { readonly sessionID: string }) => {
+              const request = deferred<Page>()
+              pending.push({ sessionID: input.sessionID, request })
+              return request.promise
+            }) as unknown as GuiMessageClient["message"]["list"],
+          },
         },
-      },
+      }),
       (counts) => published.push(counts),
     )
 

@@ -1,4 +1,9 @@
-import { readSessionModel, type GuiModelClient, type GuiSessionModel } from "./gui-model.ts"
+import {
+  readSessionModel,
+  type GuiClientResolver,
+  type GuiModelClient,
+  type GuiSessionModel,
+} from "./gui-model.ts"
 
 export type GuiSessionEvent = {
   readonly type: string
@@ -19,14 +24,16 @@ export type ModelRefresher = {
 }
 
 export const createModelRefresher = (
-  client: GuiModelClient,
+  resolve: GuiClientResolver<GuiModelClient>,
   publish: (model: GuiSessionModel) => void,
 ): ModelRefresher => {
   let request = 0
   return {
-    async refresh(sessionID) {
+    async refresh(sessionKey) {
       const seq = ++request
-      const result = await readSessionModel(client, sessionID)
+      const target = resolve(sessionKey)
+      if (!target) return
+      const result = await readSessionModel(target.client, target.sessionID)
       if (seq !== request) return
       publish(result)
     },

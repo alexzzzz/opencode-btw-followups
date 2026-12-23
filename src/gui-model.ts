@@ -124,38 +124,49 @@ export const readSpokenCount = async (
   }
 }
 
+export type GuiClientTarget<Client> = {
+  readonly sessionID: string
+  readonly client: Client
+}
+
+export type GuiClientResolver<Client> = (
+  sessionKey: string,
+) => GuiClientTarget<Client> | undefined
+
 export type SpokenCountTracker = {
-  readonly read: (sessionID: string) => number | undefined
-  readonly refresh: (sessionID: string) => Promise<void>
-  readonly forget: (sessionID: string) => void
+  readonly read: (sessionKey: string) => number | undefined
+  readonly refresh: (sessionKey: string) => Promise<void>
+  readonly forget: (sessionKey: string) => void
 }
 
 export const createSpokenCountTracker = (
-  client: GuiMessageClient,
+  resolve: GuiClientResolver<GuiMessageClient>,
   publish: (counts: ReadonlyMap<string, number>) => void,
 ): SpokenCountTracker => {
   let counts: ReadonlyMap<string, number> = new Map()
   const requests = new Map<string, number>()
   let nextRequest = 0
   return {
-    read: (sessionID) => counts.get(sessionID),
-    async refresh(sessionID) {
+    read: (sessionKey) => counts.get(sessionKey),
+    async refresh(sessionKey) {
       const seq = ++nextRequest
-      requests.set(sessionID, seq)
-      const count = await readSpokenCount(client, sessionID)
-      if (seq !== requests.get(sessionID)) return
+      requests.set(sessionKey, seq)
+      const target = resolve(sessionKey)
+      if (!target) return
+      const count = await readSpokenCount(target.client, target.sessionID)
+      if (seq !== requests.get(sessionKey)) return
       if (count === undefined) return
-      if (counts.get(sessionID) === count) return
+      if (counts.get(sessionKey) === count) return
       const next = new Map(counts)
-      next.set(sessionID, count)
+      next.set(sessionKey, count)
       counts = next
       publish(counts)
     },
-    forget(sessionID) {
-      requests.delete(sessionID)
-      if (!counts.has(sessionID)) return
+    forget(sessionKey) {
+      requests.delete(sessionKey)
+      if (!counts.has(sessionKey)) return
       const next = new Map(counts)
-      next.delete(sessionID)
+      next.delete(sessionKey)
       counts = next
       publish(counts)
     },
