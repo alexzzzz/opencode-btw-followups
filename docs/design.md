@@ -1372,6 +1372,13 @@ sources the documentation shows. The documented form relies on the host compilin
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
 
+Before running the publisher, `.githooks/pre-push.mjs` refuses untracked non-ignored files whose
+paths match the package's `files` entries or `package.json`, because `npm pack` would include them
+while the pushed commit would not; the error lists every offending path. `test/pre-push.test.ts`
+runs the hook through a real push into a temporary repository and bare remote, checking refusal
+with a named path and no publish step, allowance for a clean committed tree, and allowance for
+untracked files outside packaged paths.
+
 `scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or
 the requested minor or major version) when the current version is already published, runs
 `npm run check`, packs the tarball, uploads the tarball and packument metadata to the registry
@@ -1434,7 +1441,8 @@ desktop session event stream and model-refresh ordering, the shared dialog helpe
 question action flows and selection decision, quick-list key decisions including IME composition,
 shared clear predicate, unmodified-`Delete` predicate and reading equality, the follow decision and
 desktop reading frame, the failed-publish cleanup plan across upload-attempt, moved, committed and
-ignored-removal-error cases, the terminal composer's pass-through of Enter text without clearing
+ignored-removal-error cases, the pre-push untracked packaged-file refusal and clean push through a
+bare remote, the terminal composer's pass-through of Enter text without clearing
 the field, the whole-thread copy text, and the footer's whole-row fitting across narrow
 and wide panels including the compact notice, omitted copy label, minimal clear warning and
 queue-hint condition. `test/index.test.ts` drives the server entrypoint
