@@ -70,6 +70,7 @@ export type DialogController = {
   readonly reading: ReturnType<typeof createReading>
   readonly playback: AnswerReveal["playback"]
   readonly answerText: AnswerReveal["answerText"]
+  readonly answerStreaming: AnswerReveal["answerStreaming"]
   readonly playingTurn: AnswerReveal["playingTurn"]
   readonly view: () => ReadingView
   readonly sync: () => void
@@ -136,7 +137,7 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     dialogMode(state(), typed(), listed(), readingView())
   const resetBrowse = () => setBrowse(NOT_BROWSING)
 
-  const { playback, answerText, playingTurn } = createAnswerReveal(
+  const { playback, answerText, answerStreaming, playingTurn } = createAnswerReveal(
     options.sessionID,
     () => state(),
     options.revealTimer,
@@ -359,6 +360,7 @@ export const createDialogController = (options: DialogControllerOptions): Dialog
     reading,
     playback,
     answerText,
+    answerStreaming,
     playingTurn,
     view: readingView,
     sync,

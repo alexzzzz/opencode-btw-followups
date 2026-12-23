@@ -452,6 +452,18 @@ the first display.
 
 The colour is read from the same place as the style, so it goes before the content too.
 
+The renderable's `streaming` prop decides whether a trailing line that may still change waits for
+its end. Measured against `@opentui/core` 0.9.9 with the test renderer: while streaming, a trimmed
+answer ending in an HTML block drew only the paragraph before it, a trimmed setext heading stayed
+a paragraph, and an unclosed `**` had its markers concealed. With streaming off the same answer
+draws the HTML block, parses the setext heading as a heading, and shows the unclosed markers
+literally. `Turn` takes an explicit streaming state, and `src/window.tsx` streams only the newest
+answer while its reveal is active, so completed and older answers draw final Markdown.
+`test/fixtures/markdown-final.ts` holds those cases, and `test/fixtures/markdown-pointer.ts` runs
+the pointer rail and copy checks on a trimmed answer with a setext heading and a trailing HTML
+block. The renderer's setext heading text carries its underline in 0.9.9, so `src/pointer.ts`
+strips that trailing underline when it copies a heading.
+
 ## The paragraph a click copies
 
 The resolution below — the plain-text conversion, the block lookup, the point-in-box check, the
@@ -593,6 +605,8 @@ different session must start its own play.
 
 The reveal is also what keeps the markdown of a finished answer right. A later write rebuilds the
 list block, and the block picks the syntax style up on the way, which is the case described above.
+When the reveal completes, the streaming state clears and the host parses the finished answer as
+final Markdown.
 
 ### The long-thread benchmark
 
@@ -1340,12 +1354,13 @@ current renderer path for new hosts.
 On modern hosts, `MarkdownRenderable.blocks` is an array of `{ kind, renderable }` values in
 document order. The array position is the block index used by `renderBlock`, so the adapter filters
 its tracked token and renderable pairs by position. Each release-smoke consumer also runs
-`test/fixtures/markdown-pointer.ts` with its installed OpenTUI. The probe renders a completed answer
-through `Turn` whose fixed answer carries a paragraph, a task list with a checked and an unchecked
-item, and an HTML block, then moves the pointer over each block and clicks it. Before each block
+`test/fixtures/markdown-pointer.ts` with its installed OpenTUI. The probe renders a completed
+trimmed answer through `Turn` whose fixed answer carries a paragraph, a setext heading, a task
+list with a checked and an unchecked item, and a trailing HTML block, then moves the pointer over
+each block and clicks it. Before each block
 the pointer is moved away and the rail count is required to return to its baseline, then the
 rail is required to add exactly that block's height; each block's assertion therefore cannot pass
-on a rail left by the previous block. It requires the exact copied text for all three, which
+on a rail left by the previous block. It requires the exact copied text for all four, which
 checks the legacy and modern renderer paths and the task and HTML conversion against their actual
 host versions.
 
@@ -1383,6 +1398,13 @@ the hook commits `chore: release <version>` and asks for one more push), then ru
 sources the documentation shows. The documented form relies on the host compiling the JSX,
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
+
+Before running the publisher, `.githooks/pre-push.mjs` refuses untracked non-ignored files whose
+paths match the package's `files` entries or `package.json`, because `npm pack` would include them
+while the pushed commit would not; the error lists every offending path. `test/pre-push.test.ts`
+runs the hook through a real push into a temporary repository and bare remote, checking refusal
+with a named path and no publish step, allowance for a clean committed tree, and allowance for
+untracked files outside packaged paths.
 
 `scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or
 the requested minor or major version) when the current version is already published, runs
@@ -1446,7 +1468,8 @@ desktop session event stream and model-refresh ordering, the shared dialog helpe
 question action flows and selection decision, quick-list key decisions including IME composition,
 shared clear predicate, unmodified-`Delete` predicate and reading equality, the follow decision and
 desktop reading frame, the failed-publish cleanup plan across upload-attempt, moved, committed and
-ignored-removal-error cases, the terminal composer's pass-through of Enter text without clearing
+ignored-removal-error cases, the pre-push untracked packaged-file refusal and clean push through a
+bare remote, the terminal composer's pass-through of Enter text without clearing
 the field, the whole-thread copy text, and the footer's whole-row fitting across narrow
 and wide panels including the compact notice, omitted copy label, minimal clear warning and
 queue-hint condition. `test/index.test.ts` drives the server entrypoint

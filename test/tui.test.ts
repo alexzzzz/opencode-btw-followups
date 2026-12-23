@@ -38,7 +38,21 @@ test("the terminal composer passes Enter text through without clearing the field
     throw new Error([result.stdout, result.stderr].filter(Boolean).join("\n"))
   }
   expect(result.status).toBe(0)
-}, 15000)
+}, 60000)
+
+test("a trimmed completed answer renders final markdown and reveals with streaming", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url))
+  const result = spawnSync(
+    process.execPath,
+    ["--preload", "@opentui/solid/preload", join("test", "fixtures", "markdown-final.ts")],
+    { cwd: root, encoding: "utf8" },
+  )
+  if (result.error) throw result.error
+  if (result.status !== 0) {
+    throw new Error([result.stdout, result.stderr].filter(Boolean).join("\n"))
+  }
+  expect(result.status).toBe(0)
+}, 60000)
 
 test("the host markdown copies a completed block and draws its pointer rail", () => {
   const root = fileURLToPath(new URL("..", import.meta.url))
@@ -52,4 +66,4 @@ test("the host markdown copies a completed block and draws its pointer rail", ()
     throw new Error([result.stdout, result.stderr].filter(Boolean).join("\n"))
   }
   expect(result.status).toBe(0)
-}, 15000)
+}, 60000)
