@@ -5,3 +5,8 @@ temp/
 .temp/
 *.log
 .DS_Store
+.publish-registry.json
+.githooks/
+scripts/publish-registry.mjs
+test/pre-push.test.ts
+test/publish-registry.test.ts

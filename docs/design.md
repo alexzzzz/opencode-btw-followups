@@ -1383,10 +1383,8 @@ host versions.
 
 ## Install notes
 
-The evidence behind the install layout and packaging rules in `README.md`. Every change to the
-plugin is published and installed from the private npm registry: pushing `main` runs
-`bun run publish:registry` through `.githooks/pre-push` (when the version is already published,
-the hook commits `chore: release <version>` and asks for one more push), then run
+The evidence behind the install layout and packaging rules in `README.md`. The plugin is
+installed from a private npm registry and updated with
 `opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest` and `opencode plugin check`.
 
 - An entry counts as a local path when it starts with `file://` or `.`, or when it is
@@ -1415,33 +1413,6 @@ the hook commits `chore: release <version>` and asks for one more push), then ru
 sources the documentation shows. The documented form relies on the host compiling the JSX,
 which it only does for a plugin it loads from a directory. Installed from npm there is no
 compiler, and the terminal half fails to load with a missing `react/jsx-dev-runtime`.
-
-Before running the publisher, `.githooks/pre-push.mjs` refuses untracked files that `npm pack`
-would include but the pushed commit lacks: paths matching the package's `files` entries (globs and
-`!` negations applied in order), always-packed `package.json`, README, LICENSE/LICENCE and
-`main`/`bin` targets, including ignored files; the error lists every offending path. Gitignored
-files under a `publishGenerated` path (`dist`) are allowed because the publish check rebuilds that
-directory from committed sources. `test/pre-push.test.ts` runs the hook through a real push into a
-temporary repository and bare remote, checking refusal with named paths and no publish step for
-non-ignored and ignored files under packaged source and distribution paths, glob matching and
-negations, allowance for ignored files under `publishGenerated` beside refusal of other ignored
-files, allowance for a clean committed tree, and allowance for untracked files outside packaged
-paths.
-
-`scripts/publish-registry.mjs` publishes to the private registry. It bumps the patch version (or
-the requested minor or major version) when the current version is already published, runs
-`npm run check`, packs the tarball, uploads the tarball and packument metadata to the registry
-host over SSH, and moves both into place. The script runs `main()` only when it is the entry
-point, guarded by comparing `fileURLToPath(import.meta.url)` with the resolved `process.argv[1]`,
-so `test/publish-registry.test.ts` can import the pure cleanup planner without running a
-publish. The planner tracks one progress phase and one paths object instead of loose booleans:
-a failure before the packument metadata commits removes the remote temporary metadata path and
-removes the temporary tarball path once the upload has been attempted and the final version
-tarball once the move has happened, while a failure before any upload attempt or after the
-metadata commit removes no tarball. The upload progress is set before the upload starts, because
-a failed `scp` can leave its partial temporary file on the server. All remote removals go through
-one `rm -f` helper, cleanup errors are ignored so the original publish failure is still reported,
-and the package manifest snapshot restore and local temporary directory cleanup stay in place.
 
 `prepack` runs the build for both `npm pack` and `npm publish`. A source checkout with no `dist/`
 therefore cannot produce a package without the four entry points: server, terminal, contract,
@@ -1489,9 +1460,7 @@ spoken-message count with repeated-cursor handling and its per-session tracker c
 desktop session event stream and model-refresh ordering, the shared dialog helper outputs,
 question action flows and selection decision, quick-list key decisions including IME composition,
 shared clear predicate, unmodified-`Delete` predicate and reading equality, the follow decision and
-desktop reading frame, the failed-publish cleanup plan across upload-attempt, moved, committed and
-ignored-removal-error cases, the pre-push untracked packaged-file refusal and clean push through a
-bare remote, the terminal composer's pass-through of Enter text without clearing
+desktop reading frame, the terminal composer's pass-through of Enter text without clearing
 the field, the whole-thread copy text, and the footer's whole-row fitting across narrow
 and wide panels including the compact notice, omitted copy label, minimal clear warning and
 queue-hint condition. `test/index.test.ts` drives the server entrypoint

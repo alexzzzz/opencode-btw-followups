@@ -16,7 +16,7 @@ Run `bun run release:smoke` before a release. It starts with `bun run check`, th
 source archive, installs it against the minimum and current host sets, imports every entrypoint,
 and checks deployment against the real host binaries.
 
-Pushing `main` publishes: the pre-push hook runs `publish:registry`; when the version is taken it bumps it, commits `chore: release <version>` and stops the push, so push again. Then run `opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest` and `opencode plugin check`; the host loads the published package from the registry, never a local copy under `<config>/plugins/`. The deploy scripts are development tooling, not part of the load path. Registry, hook and manual-publish procedure: "Плагины OpenCode" in the global `AGENTS.md`; the script cleanup planner: `scripts/publish-registry.mjs` and `test/publish-registry.test.ts`.
+The deploy scripts are development tooling, not part of the load path.
 
 ## Where things are
 
