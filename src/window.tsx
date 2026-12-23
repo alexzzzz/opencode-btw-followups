@@ -195,9 +195,8 @@ export function ThreadDialog(props: {
                 }}
                 copy={props.copyBlock}
                 selecting={selecting}
-                copyable={() =>
-                  index() !== controller.turnCount() - 1 || !controller.playback.revealing()
-                }
+                copyable={() => !controller.answerStreaming(index())}
+                streaming={() => controller.answerStreaming(index())}
                 theme={theme}
                 syntax={props.syntax}
               />

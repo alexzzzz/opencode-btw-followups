@@ -33,6 +33,7 @@ const MODERN_MARKDOWN = "renderBlock" in MarkdownRenderable.prototype
 export function Turn(props: {
   readonly question: string
   readonly answer?: () => string
+  readonly streaming?: () => boolean
   readonly waiting?: boolean
   readonly carriedOn?: () => boolean
   readonly anchor?: (element: BoxRenderable) => void
@@ -128,7 +129,7 @@ export function Turn(props: {
                   : { renderNode: clickableToken, internalBlockMode: "top-level" }) as any}
                 content={props.answer!()}
                 conceal
-                streaming
+                streaming={props.streaming?.() ?? false}
                 tableOptions={{ style: "grid", cellPaddingX: 1 }}
                 ref={(element) => {
                   blocks = element
