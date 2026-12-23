@@ -36,7 +36,11 @@ export default Plugin.define({
     const [spokenCounts, setSpokenCounts] = createSignal<ReadonlyMap<string, number>>(new Map())
 
     const sessionRefs = new Map<string, SessionRef>()
-    const serverStreams = new Map<string, SessionDeleteStream>()
+    const serverRefs = new Map<string, SessionRef["server"]>()
+    const serverStreams = new Map<
+      string,
+      { readonly client: GuiEventClient; readonly stream: SessionDeleteStream }
+    >()
     const deleteHandlers = new Set<(sessionKey: string) => void>()
 
     const onDeleted = (handler: (sessionKey: string) => void) => {
@@ -47,8 +51,12 @@ export default Plugin.define({
     }
 
     const ensureDeleteStream = (server: SessionRef["server"]) => {
-      if (serverStreams.has(server.id)) return
-      const stream = createSessionDeleteStream(server.client as unknown as GuiEventClient)
+      serverRefs.set(server.id, server)
+      const client = server.client as unknown as GuiEventClient
+      const existing = serverStreams.get(server.id)
+      if (existing?.client === client) return client
+      existing?.stream.stop()
+      const stream = createSessionDeleteStream(client)
       stream.onDeleted((sessionID) => {
         let matched: string | undefined
         for (const [key, ref] of sessionRefs) {
@@ -61,7 +69,12 @@ export default Plugin.define({
         sessionRefs.delete(matched)
         for (const handler of [...deleteHandlers]) handler(matched)
       })
-      serverStreams.set(server.id, stream)
+      serverStreams.set(server.id, { client, stream })
+      return client
+    }
+
+    const syncDeleteStreams = () => {
+      for (const server of serverRefs.values()) ensureDeleteStream(server)
     }
 
     const rememberSession = (session: SessionRef): SessionRef => {
@@ -73,9 +86,10 @@ export default Plugin.define({
     const resolveClient = (sessionKey: string) => {
       const session = sessionRefs.get(sessionKey)
       if (!session) return undefined
+      const client = ensureDeleteStream(session.server)
       return {
         sessionID: session.id,
-        client: session.server.client as unknown as GuiModelClient & GuiMessageClient,
+        client: client as unknown as GuiModelClient & GuiMessageClient,
       }
     }
 
@@ -84,10 +98,13 @@ export default Plugin.define({
       (counts) => setSpokenCounts(counts),
     )
 
-    const reasoningRpc = context.client.rpc(contract)
+    const reasoningRpc = () => {
+      syncDeleteStreams()
+      return context.client.rpc(contract)
+    }
     const reasoningSettings = createReasoningSettings({
-      read: async () => enabledOf(await reasoningRpc.get({})),
-      write: async (enabled) => enabledOf(await reasoningRpc.set({ enabled })),
+      read: async () => enabledOf(await reasoningRpc().get({})),
+      write: async (enabled) => enabledOf(await reasoningRpc().set({ enabled })),
       onChange: setReasoningOn,
     })
 
@@ -146,6 +163,7 @@ export default Plugin.define({
         await reasoningSettings.prepare()
         const session = sessionRefs.get(sessionKey)
         if (!session) throw new Error("The session is no longer open.")
+        ensureDeleteStream(session.server)
         const result = await session.server.client.session.generate(
           { sessionID: session.id, prompt },
           { signal },
@@ -338,8 +356,9 @@ export default Plugin.define({
       lowerWindow()
       thread.dispose()
       stopOwnDeletes()
-      for (const stream of serverStreams.values()) stream.stop()
+      for (const entry of serverStreams.values()) entry.stream.stop()
       serverStreams.clear()
+      serverRefs.clear()
       selection.dispose()
       for (const dispose of cleanups.reverse()) {
         try {

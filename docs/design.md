@@ -1250,9 +1250,20 @@ raise-on-answer by that key. Session lookup, generation, model listing and messa
 to the session's own server client with that server's bare session id; reasoning reads and
 writes stay on the plugin server's `ctx.client` RPC. Deleted-session streams run per remembered
 server, map a deleted bare id back to the remembered session key, and follow the same identity,
-so deleting one server's session never forgets another server's equal id. `test/gui-index.test.ts`
-runs the entrypoint against a fake host with two servers, equal bare ids and separate clients to
-hold routing, pill, copy, raise, deletion and isolation in place.
+so deleting one server's session never forgets another server's equal id. Every host client is
+read where it is used rather than captured during setup, because the built-in server can restart
+while the window stays open and the host then hands out a new client. The reasoning adapters read
+`ctx.client` on each read and write, session model, spoken-count and generation calls read the
+server's `client` from the live server ref at call time, and each delete stream remembers the
+client it subscribed with. Remembering a session, resolving a session client, a reasoning call and
+a generation resync the delete streams: a changed client stops the old stream first, aborting its
+subscription and retry sleep, then subscribes on the new client, so a deleted session is still
+forgotten and its active request aborted after the restart. `test/gui-index.test.ts` runs the
+entrypoint against a fake host with two servers, equal bare ids and separate clients to hold
+routing, pill, copy, raise, deletion and isolation in place, and a replaceable built-in client
+whose old RPC read and event subscription fail before the restart to hold reasoning reads and
+writes, model refresh, spoken counts, delete resubscription, clean old-stream stop and no old
+retries on the new client while the dialog stays open.
 The main process evaluates the same bundle with inert
 window-module placeholders, so the module top level touches no DOM and only `setup` is declared.
 The GUI reuses `createSessionThread`, `createAnswerPlayback`, `createReading`, the history walk,
