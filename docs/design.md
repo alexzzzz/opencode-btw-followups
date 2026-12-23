@@ -1387,7 +1387,7 @@ The evidence behind the install layout and packaging rules in `README.md`. Every
 plugin is published and installed from the private npm registry: pushing `main` runs
 `bun run publish:registry` through `.githooks/pre-push` (when the version is already published,
 the hook commits `chore: release <version>` and asks for one more push), then run
-`opencode plugin update btw-followups` and `opencode plugin check`.
+`opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest` and `opencode plugin check`.
 
 - An entry counts as a local path when it starts with `file://` or `.`, or when it is
   absolute, which on Windows includes `C:/repos/thing`. Everything else is an npm package

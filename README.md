@@ -76,7 +76,7 @@ The desktop window keeps the same thread, queue, reveal, quick prompts, retry, d
 
 After changing the plugin, commit and push `main`; the pre-push hook runs
 `bun run publish:registry` and may create a `chore: release <version>` commit that needs one
-more `git push`. Then run `opencode plugin update btw-followups`.
+more `git push`. Then run `opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest`.
 Reload or restart OpenCode Desktop so it picks up the new package.
 
 ## Things to keep in mind
@@ -109,7 +109,7 @@ The path command reports the directory OpenCode uses, including `XDG_CONFIG_HOME
 ### Update
 
 ```text
-Run `opencode plugin update btw-followups`.
+Run `opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest`.
 ```
 
 ### Remove

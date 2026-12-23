@@ -33,7 +33,7 @@ script exports its pure cleanup planner for `test/publish-registry.test.ts` and 
 only when it is the entry point.
 
 Every change to the plugin is published and installed. After pushing `main`, run
-`opencode plugin update btw-followups` (and `opencode plugin check`);
+`opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest` (and `opencode plugin check`);
 the host loads the published package from the registry, never a local copy under
 `<config>/plugins/`. A change that is not published and updated is not done. The deploy
 scripts remain development tooling and are not part of the load path.
