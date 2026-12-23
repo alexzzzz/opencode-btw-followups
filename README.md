@@ -2,6 +2,8 @@
 
 An OpenCode plugin that gives side questions a thread of their own.
 
+The package is distributed through a private npm registry, not the public npm registry. The install commands below assume registry access is configured.
+
 ## Contents
 
 - [What does it do?](#what-does-it-do)
@@ -74,10 +76,6 @@ In a desktop session, type `/btw` followed by your question, or run `Ask a follo
 
 The desktop window keeps the same thread, queue, reveal, quick prompts, retry, draft restore, reasoning toggle, whole-thread copy, and two-step clear as the terminal window. Click `copy thread` in the footer or run `Copy the whole side thread` from the command palette. The composer sends on `Enter`; `Shift+Enter` adds a line. `Up` and `Down` recall earlier side questions at the ends of the field, and `Delete` twice in an empty field clears the thread after the warning.
 
-After changing the plugin, commit and push `main`; the pre-push hook runs
-`bun run publish:registry` and may create a `chore: release <version>` commit that needs one
-more `git push`. Then run `opencode plugin update @alexzzzz/opencode-btw-followups-plugin@latest`.
-Reload or restart OpenCode Desktop so it picks up the new package.
 
 ## Things to keep in mind
 
