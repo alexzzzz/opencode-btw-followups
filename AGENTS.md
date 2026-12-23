@@ -121,7 +121,10 @@ copies drift.
   copy target, playback) uses that key, current-session comparison and raise-on-answer use it
   too, and session reads, generation, model and message listing and delete streams use that
   session's own server client with its bare id. The reasoning RPC still uses the plugin's own
-  server client. Every question resends the whole thread, so a turn kept beside another session's
+  server client. Desktop reads every host client where it calls it rather than capturing it at
+  setup, because the built-in server can restart while the window stays open; a changed server
+  client stops the old delete stream cleanly and re-subscribes on the new one before later
+  deletions are handled. Every question resends the whole thread, so a turn kept beside another session's
   is read as something about a conversation it is not being asked about. `src/state.ts` holds the
   threads per session identity, and `test/state.test.ts` holds that in place.
 - A side question leaves the model context of the session it is asked about untouched, because

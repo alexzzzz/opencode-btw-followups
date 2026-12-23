@@ -1,4 +1,19 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+
+type ThreadDialogProps = {
+  readonly onReasoning: () => void
+  readonly close: () => void
+  readonly onClosed: (draft: string, place: undefined) => void
+}
+
+const capturedDialogProps: { value: ThreadDialogProps | undefined } = { value: undefined }
+
+mock.module("../src/gui/dialog.tsx", () => ({
+  ThreadDialog(props: ThreadDialogProps) {
+    capturedDialogProps.value = props
+    return null
+  },
+}))
 
 const entry = (await import(new URL("../src/gui/index.tsx", import.meta.url).href)) as {
   readonly default: {
@@ -92,10 +107,13 @@ type PendingGenerate = {
   readonly answer: Deferred<{ readonly text: string }>
 }
 
-const createServer = (
-  name: string,
-  options: { readonly pluginServer?: boolean } = {},
-) => {
+type ServerOptions = {
+  readonly pluginServer?: boolean
+  readonly rpcGetFails?: boolean
+  readonly eventSubscribeFails?: boolean
+}
+
+const createClient = (name: string, options: ServerOptions = {}) => {
   const hub = createEventHub()
   const logs = {
     generate: [] as Array<{ readonly sessionID: string; readonly prompt: string }>,
@@ -104,6 +122,8 @@ const createServer = (
     messageList: [] as Array<{ readonly sessionID: string }>,
     rpcGet: 0,
     rpcSet: [] as boolean[],
+    subscribe: 0,
+    subscribeSignals: [] as AbortSignal[],
   }
   const pending: PendingGenerate[] = []
   const client = {
@@ -112,6 +132,7 @@ const createServer = (
           rpc: () => ({
             async get() {
               logs.rpcGet += 1
+              if (options.rpcGetFails === true) throw new Error(`${name} rpc down`)
               return { enabled: false }
             },
             async set(input: { readonly enabled: boolean }) {
@@ -164,11 +185,46 @@ const createServer = (
       },
     },
     event: {
-      subscribe: ({ signal }: { readonly types: readonly string[]; readonly signal: AbortSignal }) =>
-        hub.subscribe({ types: ["session.deleted"], signal }),
+      subscribe: ({ signal }: { readonly types: readonly string[]; readonly signal: AbortSignal }) => {
+        logs.subscribe += 1
+        logs.subscribeSignals.push(signal)
+        if (options.eventSubscribeFails === true) {
+          return (async function* (): AsyncGenerator<SessionEvent> {
+            throw new Error(`${name} event stream down`)
+          })()
+        }
+        return hub.subscribe({ types: ["session.deleted"], signal })
+      },
     },
   }
   return { name, client, logs, hub, pending }
+}
+
+const createServer = (name: string, options: ServerOptions = {}) => {
+  let current = createClient(name, options)
+  return {
+    name,
+    get client() {
+      return current.client
+    },
+    get logs() {
+      return current.logs
+    },
+    get hub() {
+      return current.hub
+    },
+    get pending() {
+      return current.pending
+    },
+    replaceClient(next: ServerOptions = {}) {
+      const previous = current
+      current = createClient(name, {
+        ...(options.pluginServer === true ? { pluginServer: true } : {}),
+        ...next,
+      })
+      return { previous, next: current }
+    },
+  }
 }
 
 const createSession = (
@@ -183,7 +239,9 @@ const createSession = (
     id: server.name,
     name: server.name,
     url: `http://${server.name}`,
-    client: server.client,
+    get client() {
+      return server.client
+    },
     local: false,
     builtin: false,
     compatible: true,
@@ -206,8 +264,8 @@ type RegisteredPill = {
   show(input: { readonly session: unknown }): { readonly label: string } | undefined
 }
 
-const createHost = async () => {
-  const builtin = createServer("builtin", { pluginServer: true })
+const createHost = async (options: ServerOptions = {}) => {
+  const builtin = createServer("builtin", { ...options, pluginServer: true })
   const serverA = createServer("server-a")
   const serverB = createServer("server-b")
   const commands = new Map<string, () => RegisteredCommand>()
@@ -223,7 +281,9 @@ const createHost = async () => {
 
   const context = {
     id: "btw-followups",
-    client: builtin.client,
+    get client() {
+      return builtin.client
+    },
     signal: new AbortController().signal,
     add(registry: { readonly id: string }, item: unknown) {
       if (registry.id === "command") {
@@ -460,5 +520,96 @@ describe("the Desktop entrypoint across servers", () => {
     await copy.run()
     expect(host.copied.at(-1)).toContain("question kept on A")
     expect(host.copied.at(-1)).toContain("answer kept on A")
+  })
+
+  test("re-reads the plugin and server clients after a built-in server restart while the dialog stays open", async () => {
+    const host = await createHost({ rpcGetFails: true, eventSubscribeFails: true })
+    cleanups.push(host.cleanup)
+    const id = "ses_builtin"
+    const key = "builtin\nses_builtin"
+    const session = createSession(host.builtin, key, id)
+    host.setCurrent(session)
+
+    host.command("ask").run("before restart")
+    await flush()
+
+    const oldLogs = host.builtin.logs
+    const oldPending = host.builtin.pending
+    expect(host.dialogCount()).toBe(1)
+    expect(oldLogs.generate).toHaveLength(1)
+    expect(oldLogs.sessionGet.map((call) => call.sessionID)).toEqual([id])
+    expect(oldLogs.modelList).toHaveLength(1)
+    expect(oldLogs.messageList).toHaveLength(1)
+    expect(oldLogs.subscribe).toBe(1)
+    const oldSignal = oldLogs.subscribeSignals[0]
+    expect(oldSignal?.aborted).toBe(false)
+    const oldRpcBeforeRestart = oldLogs.rpcGet
+
+    oldPending.shift()!.answer.resolve({ text: "old answer" })
+    await flush()
+    const oldMessagesBeforeRestart = oldLogs.messageList.length
+    expect(oldSignal?.aborted).toBe(false)
+
+    host.builtin.replaceClient()
+    const newLogs = host.builtin.logs
+    const newHub = host.builtin.hub
+    const newPending = host.builtin.pending
+
+    host.command("ask").run("after restart")
+    await flush()
+
+    expect(host.dialogCount()).toBe(1)
+    expect(oldSignal?.aborted).toBe(true)
+    expect(oldLogs.rpcGet).toBe(oldRpcBeforeRestart)
+    expect(oldLogs.generate).toHaveLength(1)
+    expect(newLogs.subscribe).toBe(1)
+    expect(newHub.count()).toBe(1)
+    expect(newLogs.rpcGet).toBe(1)
+    expect(newLogs.generate).toHaveLength(1)
+    expect(newLogs.generate[0]?.sessionID).toBe(id)
+
+    const render = host.renderDialog()
+    if (!render) throw new Error("no dialog render")
+    const active = host.activeDialog()
+    if (!active) throw new Error("no active dialog")
+    render(active.handle)
+    const props = capturedDialogProps.value
+    if (!props) throw new Error("no dialog props")
+
+    props.onReasoning()
+    await flush()
+    expect(newLogs.rpcSet).toEqual([true])
+    expect(oldLogs.rpcSet).toEqual([])
+
+    newPending.shift()!.answer.resolve({ text: "new answer" })
+    await flush()
+    expect(newLogs.messageList.length).toBeGreaterThan(0)
+    expect(oldLogs.messageList).toHaveLength(oldMessagesBeforeRestart)
+
+    props.close()
+    props.onClosed("", undefined)
+    await flush()
+    host.command("ask").run()
+    await flush()
+
+    expect(host.dialogCount()).toBe(2)
+    expect(newLogs.sessionGet.map((call) => call.sessionID)).toEqual([id])
+    expect(newLogs.modelList).toHaveLength(1)
+    expect(newLogs.messageList.length).toBeGreaterThanOrEqual(2)
+    expect(oldLogs.sessionGet).toHaveLength(1)
+    expect(oldLogs.modelList).toHaveLength(1)
+
+    host.command("ask").run("pending when deleted")
+    await flush()
+    const pending = newPending.shift()!
+    expect(pending.signal?.aborted).toBe(false)
+    newHub.emit({ type: "session.deleted", data: { sessionID: id } })
+    await flush()
+
+    expect(pending.signal?.aborted).toBe(true)
+    expect(host.pill(session)).toBeUndefined()
+
+    await new Promise((resolve) => setTimeout(resolve, 1600))
+    expect(oldLogs.subscribe).toBe(1)
   })
 })
