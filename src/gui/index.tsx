@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { Command, ComposerPill, Plugin, Style } from "@opencode/plugin/gui"
+import { Command, ComposerPill, Plugin, Style, type SessionRef } from "@opencode/plugin/gui"
 import contract, { enabledOf } from "../contract.ts"
 import { threadCopy } from "../copy.ts"
 import {
@@ -11,6 +11,7 @@ import {
   createModelRefresher,
   createSessionDeleteStream,
   type GuiEventClient,
+  type SessionDeleteStream,
 } from "../gui-session.ts"
 import { releasePlayback } from "../playback.ts"
 import {
@@ -33,8 +34,53 @@ export default Plugin.define({
     const [model, setModel] = createSignal<ReasoningModel | undefined>(undefined)
     const [modelName, setModelName] = createSignal<string | undefined>(undefined)
     const [spokenCounts, setSpokenCounts] = createSignal<ReadonlyMap<string, number>>(new Map())
+
+    const sessionRefs = new Map<string, SessionRef>()
+    const serverStreams = new Map<string, SessionDeleteStream>()
+    const deleteHandlers = new Set<(sessionKey: string) => void>()
+
+    const onDeleted = (handler: (sessionKey: string) => void) => {
+      deleteHandlers.add(handler)
+      return () => {
+        deleteHandlers.delete(handler)
+      }
+    }
+
+    const ensureDeleteStream = (server: SessionRef["server"]) => {
+      if (serverStreams.has(server.id)) return
+      const stream = createSessionDeleteStream(server.client as unknown as GuiEventClient)
+      stream.onDeleted((sessionID) => {
+        let matched: string | undefined
+        for (const [key, ref] of sessionRefs) {
+          if (ref.server.id === server.id && ref.id === sessionID) {
+            matched = key
+            break
+          }
+        }
+        if (matched === undefined) return
+        sessionRefs.delete(matched)
+        for (const handler of [...deleteHandlers]) handler(matched)
+      })
+      serverStreams.set(server.id, stream)
+    }
+
+    const rememberSession = (session: SessionRef): SessionRef => {
+      sessionRefs.set(session.key, session)
+      ensureDeleteStream(session.server)
+      return session
+    }
+
+    const resolveClient = (sessionKey: string) => {
+      const session = sessionRefs.get(sessionKey)
+      if (!session) return undefined
+      return {
+        sessionID: session.id,
+        client: session.server.client as unknown as GuiModelClient & GuiMessageClient,
+      }
+    }
+
     const spokenTracker = createSpokenCountTracker(
-      context.client as unknown as GuiMessageClient,
+      resolveClient,
       (counts) => setSpokenCounts(counts),
     )
 
@@ -45,9 +91,9 @@ export default Plugin.define({
       onChange: setReasoningOn,
     })
 
-    const view = (sessionID: string) => stateOf(sides(), sessionID)
-    const currentSessionID = () => context.sessions.current()?.id
-    const spoken = (sessionID: string) => spokenCounts().get(sessionID) ?? 0
+    const view = (sessionKey: string) => stateOf(sides(), sessionKey)
+    const currentSession = () => context.sessions.current()
+    const spoken = (sessionKey: string) => spokenCounts().get(sessionKey) ?? 0
 
     let dialogHandle: ReturnType<typeof context.dialogs.open> | undefined
     let dialogToken = 0
@@ -55,7 +101,7 @@ export default Plugin.define({
     const selection = createSelectionGuard()
 
     const modelRefresher = createModelRefresher(
-      context.client as unknown as GuiModelClient,
+      resolveClient,
       (result) => {
         setModel(result.entry)
         setModelName(result.name)
@@ -75,42 +121,47 @@ export default Plugin.define({
 
     function closed(
       token: number,
-      sessionID: string,
+      sessionKey: string,
       draft: string,
       place: Reading | undefined,
     ) {
       const skip = skipRemember.delete(token)
-      if (!skip) thread.remember(sessionID, draft, place)
-      if (token === dialogToken && windowSession() === sessionID) {
+      if (!skip) thread.remember(sessionKey, draft, place)
+      if (token === dialogToken && windowSession() === sessionKey) {
         dialogHandle = undefined
         setWindowSession(undefined)
       }
     }
 
-    const events = createSessionDeleteStream(context.client as unknown as GuiEventClient)
-    const stopOwnDeletes = events.onDeleted((sessionID) => {
-      if (windowSession() === sessionID) {
+    const stopOwnDeletes = onDeleted((sessionKey) => {
+      if (windowSession() === sessionKey) {
         skipRemember.add(dialogToken)
         lowerWindow()
       }
-      spokenTracker.forget(sessionID)
+      spokenTracker.forget(sessionKey)
     })
 
     const thread: SessionThread = createSessionThread({
-      async generate(sessionID, prompt, signal) {
+      async generate(sessionKey, prompt, signal) {
         await reasoningSettings.prepare()
-        const result = await context.client.session.generate({ sessionID, prompt }, { signal })
-        if (sides().has(sessionID)) await spokenTracker.refresh(sessionID)
+        const session = sessionRefs.get(sessionKey)
+        if (!session) throw new Error("The session is no longer open.")
+        const result = await session.server.client.session.generate(
+          { sessionID: session.id, prompt },
+          { signal },
+        )
+        if (sides().has(sessionKey)) await spokenTracker.refresh(sessionKey)
         return result
       },
-      onDeleted: events.onDeleted,
+      onDeleted,
       spoken,
-      current: currentSessionID,
-      raise(sessionID) {
-        if (windowSession() === sessionID) return
+      current: () => currentSession()?.key,
+      raise(sessionKey) {
+        if (windowSession() === sessionKey) return
         if (context.dialogs.active()) return
-        if (currentSessionID() !== sessionID) return
-        openSession(sessionID)
+        const session = currentSession()
+        if (!session || session.key !== sessionKey) return
+        openSession(rememberSession(session))
       },
       releasePlayback,
       publish(next) {
@@ -118,9 +169,9 @@ export default Plugin.define({
       },
     })
 
-    async function copyThread(sessionID: string) {
+    async function copyThread(sessionKey: string) {
       if (selection.selecting()) return
-      const turns = view(sessionID).turns
+      const turns = view(sessionKey).turns
       if (turns.length === 0) return
       const whole = threadCopy(turns.map((item) => item.turn))
       try {
@@ -136,18 +187,20 @@ export default Plugin.define({
       void reasoningSettings.toggle()
     }
 
-    function ask(sessionID: string, question: string) {
+    function ask(sessionKey: string, question: string) {
       try {
-        thread.ask(sessionID, question)
+        thread.ask(sessionKey, question)
       } catch (error) {
-        thread.crash(sessionID, error)
+        thread.crash(sessionKey, error)
       }
     }
 
-    function openSession(sessionID: string | undefined, question?: string) {
-      if (!sessionID) return
-      if (windowSession() === sessionID) {
-        if (question?.trim()) ask(sessionID, question)
+    function openSession(session: SessionRef | undefined, question?: string) {
+      if (!session) return
+      const known = rememberSession(session)
+      const sessionKey = known.key
+      if (windowSession() === sessionKey) {
+        if (question?.trim()) ask(sessionKey, question)
         return
       }
       const token = ++dialogToken
@@ -159,24 +212,24 @@ export default Plugin.define({
         handle = context.dialogs.open((dialog) => (
           <ThreadDialog
             ctx={context}
-            sessionID={sessionID}
-            state={() => view(sessionID)}
-            spoken={() => spoken(sessionID)}
+            sessionID={sessionKey}
+            state={() => view(sessionKey)}
+            spoken={() => spoken(sessionKey)}
             selecting={selection.selecting}
             modelName={modelName}
             reasoning={() => reasoningStateFor(model(), reasoningOn())}
             canToggleReasoning={() => reasoningCanToggle(model())}
             onReasoning={flipReasoning}
-            ask={(next) => ask(sessionID, next)}
-            retry={() => thread.retry(sessionID)}
-            clear={() => thread.clear(sessionID)}
-            copy={() => void copyThread(sessionID)}
+            ask={(next) => ask(sessionKey, next)}
+            retry={() => thread.retry(sessionKey)}
+            clear={() => thread.clear(sessionKey)}
+            copy={() => void copyThread(sessionKey)}
             close={() => {
               try {
                 dialog.close()
               } catch {}
             }}
-            onClosed={(draft, place) => closed(token, sessionID, draft, place)}
+            onClosed={(draft, place) => closed(token, sessionKey, draft, place)}
           />
         ))
       } catch {
@@ -187,11 +240,11 @@ export default Plugin.define({
         return
       }
       dialogHandle = handle
-      setWindowSession(sessionID)
-      void modelRefresher.refresh(sessionID)
-      void spokenTracker.refresh(sessionID)
-      if (view(sessionID).pending.length > 0) thread.send(sessionID)
-      if (question?.trim()) ask(sessionID, question)
+      setWindowSession(sessionKey)
+      void modelRefresher.refresh(sessionKey)
+      void spokenTracker.refresh(sessionKey)
+      if (view(sessionKey).pending.length > 0) thread.send(sessionKey)
+      if (question?.trim()) ask(sessionKey, question)
     }
 
     const cleanups: Array<() => void | Promise<void>> = []
@@ -207,9 +260,9 @@ export default Plugin.define({
         section: "session",
         slash: { name: "btw", arguments: true },
         run: (input) => {
-          const sessionID = currentSessionID()
-          if (!sessionID) return
-          openSession(sessionID, input?.trim())
+          const session = currentSession()
+          if (!session) return
+          openSession(rememberSession(session), input?.trim())
         },
       })),
     )
@@ -227,16 +280,18 @@ export default Plugin.define({
           enabled,
           run: () => {
             if (windowSession() !== undefined) return
-            const sessionID = currentSessionID()
-            if (sessionID) openSession(sessionID)
+            const session = currentSession()
+            if (session) openSession(rememberSession(session))
           },
         }
       }),
     )
     cleanups.push(
       context.add(Command, (): Command => {
-        const sessionID = windowSession() ?? currentSessionID()
-        const enabled = sessionID !== undefined && view(sessionID).turns.length > 0
+        const windowed = windowSession()
+        const current = currentSession()
+        const sessionKey = windowed ?? current?.key
+        const enabled = sessionKey !== undefined && view(sessionKey).turns.length > 0
         return {
           id: "copy",
           title: "Copy the whole side thread",
@@ -246,7 +301,7 @@ export default Plugin.define({
           section: "session",
           enabled,
           run: () => {
-            const target = windowSession() ?? currentSessionID()
+            const target = windowSession() ?? currentSession()?.key
             if (target) void copyThread(target)
           },
         }
@@ -257,9 +312,10 @@ export default Plugin.define({
         id: "status",
         order: 10,
         show(input) {
-          const sessionID = input.session.id
-          if (!showsBadge(sides(), sessionID, windowSession())) return undefined
-          const state = stateOf(sides(), sessionID)
+          const session = input.session
+          const sessionKey = session.key
+          if (!showsBadge(sides(), sessionKey, windowSession())) return undefined
+          const state = stateOf(sides(), sessionKey)
           const label = state.failure
             ? "btw · retry"
             : state.active !== undefined
@@ -272,7 +328,7 @@ export default Plugin.define({
             icon: "bubble-5",
             ...(state.failure ? { tone: "danger" as const } : {}),
             title: "Open the side thread",
-            run: () => openSession(sessionID),
+            run: () => openSession(session),
           }
         },
       }),
@@ -282,7 +338,8 @@ export default Plugin.define({
       lowerWindow()
       thread.dispose()
       stopOwnDeletes()
-      events.stop()
+      for (const stream of serverStreams.values()) stream.stop()
+      serverStreams.clear()
       selection.dispose()
       for (const dispose of cleanups.reverse()) {
         try {

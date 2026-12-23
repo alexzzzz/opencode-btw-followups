@@ -1240,8 +1240,20 @@ replacing a stale bundle, and the CLI orphan check and removal when the GUI sour
 built.
 
 The GUI entry is `src/gui/index.tsx`, a `Plugin.define({ setup })` from `@opencode/plugin/gui`.
-The window setup runs once per desktop window and keeps its own threads in memory, keyed by
-session id, like the terminal half. The main process evaluates the same bundle with inert
+The window setup runs once per desktop window and keeps its own threads in memory. The terminal
+half keys a thread by the routed session id; the desktop half keys every per-session value
+(thread and queue, spoken counts, open window, composer pill, copy target, playback memory) by
+the cross-server `SessionRef.key`, because two servers can use the same bare session id. The
+entrypoint carries the full session reference (key, bare id and server) from the routed session,
+the composer pill and the palette commands, and compares the current session and decides the
+raise-on-answer by that key. Session lookup, generation, model listing and message listing go
+to the session's own server client with that server's bare session id; reasoning reads and
+writes stay on the plugin server's `ctx.client` RPC. Deleted-session streams run per remembered
+server, map a deleted bare id back to the remembered session key, and follow the same identity,
+so deleting one server's session never forgets another server's equal id. `test/gui-index.test.ts`
+runs the entrypoint against a fake host with two servers, equal bare ids and separate clients to
+hold routing, pill, copy, raise, deletion and isolation in place.
+The main process evaluates the same bundle with inert
 window-module placeholders, so the module top level touches no DOM and only `setup` is declared.
 The GUI reuses `createSessionThread`, `createAnswerPlayback`, `createReading`, the history walk,
 the clear-confirmation state machine, the reasoning resolver and settings controller, and the
@@ -1257,7 +1269,7 @@ draining while the dialog is down, and an answer raises the dialog only when the
 that session and no dialog is already open.
 
 The GUI context exposes no reactive session message cache, so the model and reasoning state are
-read through the server client: `session.get` supplies the session model and location, and
+read through the session's server client: `session.get` supplies the session model and location, and
 `model.list` is read for that location first and falls back to the default catalogue only when
 the location lookup rejects or returns no list. `src/gui-model.ts` holds that lookup and the
 spoken-message count, which walks every page of `message.list` through its next cursor, counting
