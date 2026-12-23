@@ -18,7 +18,8 @@ and checks deployment against the real host binaries.
 
 Pushing `main` publishes to the private registry `https://npm.bunny-kingsnake.ts.net/`: the
 tracked `.githooks/pre-push` hook (enabled by `prepare`, or run `git config core.hooksPath
-.githooks` once) refuses uncommitted tracked changes and untracked files under packaged paths, then runs `scripts/publish-registry.mjs`.
+.githooks` once) refuses uncommitted tracked changes and untracked files under packaged paths, including ignored
+ones unless the manifest declares them as build entrypoints, then runs `scripts/publish-registry.mjs`.
 If the local version is unpublished, the package publishes and the push continues. If it is
 already published, the script bumps the patch version, the hook commits `chore: release
 <version>`, and the push stops; run `git push` again to send the release commit. Other
@@ -82,7 +83,8 @@ scripts remain development tooling and are not part of the load path.
   `src/gui/styles.ts` is its stylesheet.
 - `src/gui-model.ts` reads the session model and spoken-message count from the session's own
   server client, `src/gui-session.ts` runs its deleted-session event stream and serial model
-  refresh, and `src/copy.ts` formats a whole side thread for copying in both halves.
+  refresh, `src/listeners.ts` is the shared handler set both it and the desktop entrypoint use,
+  and `src/copy.ts` formats a whole side thread for copying in both halves.
 - `src/session-model.ts` adapts the host's session and location catalogue to the pure located-model
   resolver for the terminal entrypoint. The desktop entrypoint uses `src/gui-model.ts` instead.
 - `src/dialog.ts` holds the shared dialog helpers (reveal, clear-confirmation timer wiring,
@@ -122,9 +124,10 @@ copies drift.
   too, and session reads, generation, model and message listing and delete streams use that
   session's own server client with its bare id. The reasoning RPC still uses the plugin's own
   server client. Desktop reads every host client where it calls it rather than capturing it at
-  setup, because the built-in server can restart while the window stays open; a changed server
-  client stops the old delete stream cleanly and re-subscribes on the new one before later
-  deletions are handled. Every question resends the whole thread, so a turn kept beside another session's
+  setup, because the built-in server can restart while the window stays open; while a window is
+  open the entrypoint checks each remembered server's live client on a short interval, and a
+  changed client stops the old delete stream cleanly, re-subscribes on the new one before later
+  deletions are handled, and refreshes the open session's model and spoken count. Every question resends the whole thread, so a turn kept beside another session's
   is read as something about a conversation it is not being asked about. `src/state.ts` holds the
   threads per session identity, and `test/state.test.ts` holds that in place.
 - A side question leaves the model context of the session it is asked about untouched, because

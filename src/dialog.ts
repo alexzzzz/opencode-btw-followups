@@ -56,15 +56,17 @@ export const createAnswerReveal = (
     revealed()
     return playback.text(index)
   }
-  const answerStreaming = (index: number) => {
-    const turns = playableTurns()
-    if (index !== turns.length - 1) return false
+  const revealingNewest = () => {
     revealed()
     return playback.revealing()
   }
+  const answerStreaming = (index: number) => {
+    const turns = playableTurns()
+    return index === turns.length - 1 && revealingNewest()
+  }
   const playingTurn = () => {
     const newest = playableTurns().at(-1)
-    return playback.revealing() ? newest : undefined
+    return revealingNewest() ? newest : undefined
   }
   return { playback, answerText, answerStreaming, playingTurn }
 }

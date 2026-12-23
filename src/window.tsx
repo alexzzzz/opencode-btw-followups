@@ -185,22 +185,25 @@ export function ThreadDialog(props: {
       >
         <box flexDirection="column" gap={1} paddingLeft={2} paddingRight={2}>
           <For each={props.state().turns}>
-            {(item, index) => (
-              <Turn
-                question={item.turn.question}
-                answer={() => controller.answerText(index())}
-                carriedOn={() => gapBelow(props.state().turns, index(), sessionMoved())}
-                anchor={(element) => {
-                  if (index() === controller.turnCount() - 1) controller.attachHeld(element)
-                }}
-                copy={props.copyBlock}
-                selecting={selecting}
-                copyable={() => !controller.answerStreaming(index())}
-                streaming={() => controller.answerStreaming(index())}
-                theme={theme}
-                syntax={props.syntax}
-              />
-            )}
+            {(item, index) => {
+              const streaming = () => controller.answerStreaming(index())
+              return (
+                <Turn
+                  question={item.turn.question}
+                  answer={() => controller.answerText(index())}
+                  carriedOn={() => gapBelow(props.state().turns, index(), sessionMoved())}
+                  anchor={(element) => {
+                    if (index() === controller.turnCount() - 1) controller.attachHeld(element)
+                  }}
+                  copy={props.copyBlock}
+                  selecting={selecting}
+                  copyable={() => !streaming()}
+                  streaming={streaming}
+                  theme={theme}
+                  syntax={props.syntax}
+                />
+              )
+            }}
           </For>
 
           <Show when={controller.activeQuestion()}>
@@ -220,6 +223,7 @@ export function ThreadDialog(props: {
               <Turn
                 question={question}
                 waiting
+                streaming={() => false}
                 copy={props.copyBlock}
                 selecting={selecting}
                 theme={theme}
